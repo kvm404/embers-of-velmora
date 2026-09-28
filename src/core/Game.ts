@@ -64,6 +64,8 @@ export interface SharedState {
   /** gameplay/Quests writes. */
   quest: { id: string; title: string; objective: string; shards: number; waypoint: { x: number; y: number; z: number } | null };
   settings: Settings;
+  /** gameplay/Building writes: lit campfire positions (creatures avoid them, player heals near them). */
+  campfires: Array<{ x: number; y: number; z: number }>;
   /** True while menus/pause are open. Gameplay systems should idle. */
   paused: boolean;
   /** True once the player clicks "Play" on the title screen. */
@@ -126,6 +128,7 @@ export class Game {
       interaction: { label: null, action: null, hint: null, health: null },
       quest: { id: 'washed_ashore', title: 'Washed Ashore', objective: 'Look around the beach.', shards: 0, waypoint: null },
       settings: { master: 0.8, music: 0.6, sfx: 0.9, sensitivity: 1, invertY: false, showFps: false },
+      campfires: [],
       paused: true,
       started: false,
     };
