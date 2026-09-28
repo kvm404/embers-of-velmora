@@ -103,7 +103,10 @@ vec4 skyClouds(vec3 d, vec3 horizonCol) {
     // Silver lining on thin edges toward the light.
     lit += uCloudLightColor * pow(max(cosT, 0.0), 10.0) * (1.0 - dens) * 2.2;
     vec3 amb = uCloudAmbient * mix(1.05, 0.6, dens * (0.6 + 0.4 * uOvercast));
-    vec3 col = (amb + lit) * mix(1.0, 0.45, uOvercast);
+    vec3 col = amb + lit;
+    // Rain clouds: grey, flat and dark underneath.
+    col = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.92, 0.95, 1.0), uOvercast * 0.85);
+    col *= mix(1.0, 0.5 - 0.15 * dens, uOvercast);
     float fade = exp(-t * 0.028);
     col = mix(horizonCol, col, fade);
     float a = dens * smoothstep(0.0, 0.04, d.y) * mix(0.35, 1.0, fade);

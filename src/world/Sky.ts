@@ -404,7 +404,7 @@ export class Sky implements System {
         lerp(hc.r, hg * 0.82, overcast * 0.8),
         lerp(hc.g, hg * 0.86, overcast * 0.8),
         lerp(hc.b, hg * 0.92, overcast * 0.8),
-      ).addScalar(flash * 0.4);
+      ).multiplyScalar(1 - 0.5 * overcast).addScalar(flash * 0.4);
       const k = (1 - overcast) * 0.9;
       fogShared.sunColor[0] = Math.max(0, this.horizonSun.r - hc.r) * k;
       fogShared.sunColor[1] = Math.max(0, this.horizonSun.g - hc.g) * k;
