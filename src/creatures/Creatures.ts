@@ -6,6 +6,8 @@ import type { CreatureEnv, DebugSpawnOptions, Species } from './common/types';
 import { Crabs } from './Crabs';
 import { Boars } from './Boars';
 import { Stalkers } from './Stalkers';
+import { Fish } from './Fish';
+import { makeBirds } from './Birds';
 
 const VOCAL_GAP = 0.35;
 
@@ -45,7 +47,8 @@ export class Creatures implements System {
         ctx.events.emit('creature:vocal', { kind, sound, position: { x, y, z } });
       },
     };
-    for (const s of [new Crabs(this.env), new Boars(this.env), new Stalkers(this.env)]) this.species.set(s.kind, s);
+    const all: Species[] = [new Crabs(this.env), new Fish(this.env), ...makeBirds(this.env), new Boars(this.env), new Stalkers(this.env)];
+    for (const s of all) this.species.set(s.kind, s);
     ctx.events.on('player:respawn', () => {
       // Give the player a clean slate: hostile animals forget about them.
       this.species.get('stalker')?.clear();
