@@ -144,7 +144,8 @@ const JOBS = {
       N.owl(vox(4)); N.howl(vox(11));`],
   'amb-storm': [20, `const r = new B.RainBed(ac, out); r.set(0.9, 0.05, 0); r.setIntensity(0.9, 0);
       const w = new B.WindBed(ac, out); w.strength = 1.4; w.set(0.5, 0.05, 0); for (let t = 0.1; t < 19; t += 2) w.gust(t, Math.random());
-      N.thunder(vox(2), 400, 0.6); N.thunder(vox(11), 2500, 0.5);`],
+      N.thunder(vox(2), 400, 0.6, 1); N.thunder(vox(11), 2500, 0.45, 0.6);`],
+  'thunder-near-far': [30, `N.thunder(vox(0.1), 400, 0.6, 1); N.thunder(vox(9), 1100, 0.5, 0.8); N.thunder(vox(18), 3000, 0.4, 0.5);`],
   'amb-waterfall-lava-fire': [18, `const wf = new B.WaterfallBed(ac, out, null); wf.set(0.9, 0.3, 0); wf.set(0, 1, 5.5);
       const lv = new B.LavaBed(ac, out, null); lv.set(0.8, 0.3, 6); lv.set(0, 1, 11.5); for (let t = 6.5; t < 12; t += 1.3) N.lavaBlorp(vox(t, 0.8));
       const f = new B.FireBed(ac, out, null); f.set(1, 0.3, 12); for (let t = 12.5; t < 17; t += 1.1) S.firePop(vox(t));`],
@@ -446,7 +447,7 @@ if (!flag('skip-live')) {
       'toast': () => ({ text: 'hello', kind: 'good' }),
       'time:phase': () => ({ phase: 'night', day: 1 }),
       'weather:changed': () => ({ raining: true, intensity: 0.8 }),
-      'weather:lightning': () => ({ position: near(300, 200), intensity: 0.9 }),
+      'weather:lightning': () => ({ distance: 600, intensity: 0.9 }),
       'creature:alert': () => ({ kind: 'boar', position: near(12, 5) }),
       'creature:attack': () => ({ kind: 'stalker', position: near(3, 2) }),
       'creature:died': () => ({ kind: 'boar', position: near(5, 3) }),
@@ -483,6 +484,7 @@ if (!flag('skip-live')) {
     const late = ['game:win', 'player:died', 'player:respawn', 'beacon:lit', 'rescue:ship', 'raft:board', 'raft:disembark', 'player:oxygen'];
     const order = keys.filter((k) => payloads[k] && !late.includes(k));
     for (const k of order) {
+      console.log(`emit ${k}`);
       events.emit(k, payloads[k]());
       emitted.push(k);
       await wait(120);
