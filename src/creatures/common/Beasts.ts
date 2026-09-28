@@ -4,6 +4,7 @@ import type { Target } from '../../core/Targets';
 import type { THREEVec } from '../../core/Events';
 import type { ItemId } from '../../gameplay/Items';
 import { Mover } from './Mover';
+import type { PartBatch } from './PartBatch';
 import { QuadAnimator, QuadPose, type QuadBatches, type QuadSpec } from './Quadruped';
 import { angleDiff, damp, turnToward, yawOf } from './rig';
 import { aiStride, type CreatureEnv, type DebugSpawnOptions, type Species } from './types';
@@ -50,6 +51,7 @@ export interface BeastConfig {
 }
 
 const tmpDir = new THREE.Vector2();
+const DETOURS = [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, Math.PI];
 
 /**
  * Shared machinery for large walking animals: pooled kinematic bodies,
@@ -63,6 +65,8 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
   protected batches!: QuadBatches;
   private controller: RAPIER.KinematicCharacterController;
   protected frame = 0;
+  /** Flat list of the batches, so the per-frame commit doesn't allocate. */
+  private batchList: PartBatch[] = [];
 
   constructor(protected readonly env: CreatureEnv, protected readonly cfg: BeastConfig) {
     this.kind = cfg.kind;
@@ -74,7 +78,7 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
     this.batches = batches;
     for (const k of Object.keys(batches) as Array<keyof QuadBatches>) {
       const pb = batches[k];
-      if (pb) this.env.root.add(pb.mesh);
+      if (pb) { this.env.root.add(pb.mesh); this.batchList.push(pb); }
     }
     this.animator = new QuadAnimator(this.cfg.spec, batches, this.env.ctx.world);
     for (let i = 0; i < this.cfg.pool; i++) this.beasts.push(extend(this.makeBeast(i)));
@@ -229,7 +233,8 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
     }
     const ahead = 1.2 + b.speed * 0.45;
     if (this.groundOk(b, b.wantYaw, ahead, jungleOnly)) return;
-    for (const a of [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+    for (let i = 0; i < DETOURS.length; i++) {
+      const a = DETOURS[i];
       if (this.groundOk(b, b.wantYaw + a, ahead, jungleOnly)) { b.wantYaw += a; return; }
     }
   }
@@ -283,7 +288,7 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
       if (dist < this.cfg.showDist) this.animator.animate(p, dt);
       else if (p.visible) this.animator.hide(p);
     }
-    for (const k of Object.keys(this.batches) as Array<keyof QuadBatches>) this.batches[k]?.commit();
+    for (let i = 0; i < this.batchList.length; i++) this.batchList[i].commit();
   }
 
   protected puppetThink(b: B): void {

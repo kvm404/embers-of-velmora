@@ -85,6 +85,7 @@ const foot = new THREE.Vector3();
 const want = new THREE.Vector3();
 const pole = new THREE.Vector3();
 const v = new THREE.Vector3();
+const DEFLECT = [0.7, -0.7, 1.4, -1.4, 2.2, -2.2];
 
 /**
  * Beach crabs. They scuttle sideways on an 8-legged alternating IK gait, flee
@@ -426,20 +427,19 @@ export class Crabs implements Species {
 
   /** Keep the travel direction on beach-like ground; tries a few deflections. */
   private steer(c: Crab, look: number): boolean {
-    const h = this.env.habitat;
-    const w = this.env.ctx.world;
-    const ok = (dx: number, dz: number) => {
-      const x = c.pos.x + dx * look, z = c.pos.z + dz * look;
-      const y = w.heightAt(x, z);
-      return y > 0.12 && y < 5 && h.walkable(x, z, 0.82, 0.12);
-    };
-    if (ok(c.dirX, c.dirZ)) return true;
-    for (const a of [0.7, -0.7, 1.4, -1.4, 2.2, -2.2]) {
-      const cs = Math.cos(a), sn = Math.sin(a);
+    if (this.groundOk(c, c.dirX, c.dirZ, look)) return true;
+    for (let i = 0; i < DEFLECT.length; i++) {
+      const cs = Math.cos(DEFLECT[i]), sn = Math.sin(DEFLECT[i]);
       const nx = c.dirX * cs - c.dirZ * sn, nz = c.dirX * sn + c.dirZ * cs;
-      if (ok(nx, nz)) { c.dirX = nx; c.dirZ = nz; return true; }
+      if (this.groundOk(c, nx, nz, look)) { c.dirX = nx; c.dirZ = nz; return true; }
     }
     return false;
+  }
+
+  private groundOk(c: Crab, dx: number, dz: number, look: number): boolean {
+    const x = c.pos.x + dx * look, z = c.pos.z + dz * look;
+    const y = this.env.ctx.world.heightAt(x, z);
+    return y > 0.12 && y < 5 && this.env.habitat.walkable(x, z, 0.82, 0.12);
   }
 
   private move(c: Crab, dt: number): void {
