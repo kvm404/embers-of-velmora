@@ -18,7 +18,11 @@ interface SkyLike { lightColor: THREE.Color }
 /**
  * Post-processing chain on `engine.composer` (after its RenderPass):
  *
- *   [N8AO]  ->  EffectPass(underwater, god rays, bloom, ACES tone mapping, grade, vignette)  ->  [SMAA]
+ *   RenderPass, ViewModel RenderPass (arms), [N8AO], EffectPass(underwater, god rays, bloom,
+ *   ACES/AgX tone mapping, grade, vignette), [SMAA]
+ *
+ * Our passes are appended after whatever is already on the composer, so the view-model
+ * pass (which ViewModel keeps right after the main RenderPass) is tone-mapped with the world.
  *
  * AO, bloom, god rays and SMAA follow `quality` (ao / bloom / antialias; god rays
  * need bloom and AO, i.e. High+). The chain is rebuilt on 'settings:changed'.
@@ -36,6 +40,15 @@ export class PostFX implements System {
   private time = 0;
   private builtFor = '';
   private readonly fwd = new THREE.Vector3();
+  /** Tone mapping operator ('aces' default, 'agx' for a softer, less saturated roll-off). */
+  private toneMapping: 'aces' | 'agx' = 'aces';
+
+  setToneMapping(mode: 'aces' | 'agx'): void {
+    if (mode === this.toneMapping) return;
+    this.toneMapping = mode;
+    this.builtFor = '';
+    this.build(this.ctx.engine.quality);
+  }
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -49,7 +62,7 @@ export class PostFX implements System {
   }
 
   private build(q: QualitySettings): void {
-    const key = `${q.ao}|${q.bloom}|${q.antialias}|${q.level}`;
+    const key = `${q.ao}|${q.bloom}|${q.antialias}|${q.level}|${this.toneMapping}`;
     if (key === this.builtFor) return;
     this.builtFor = key;
     const { composer, camera, scene } = this.ctx.engine;
@@ -100,7 +113,7 @@ export class PostFX implements System {
         levels: 7,
       }));
     }
-    effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
+    effects.push(new ToneMappingEffect({ mode: this.toneMapping === 'agx' ? ToneMappingMode.AGX : ToneMappingMode.ACES_FILMIC }));
     effects.push(new ColorGradeEffect());
     effects.push(new VignetteEffect({ offset: 0.32, darkness: 0.42 }));
     const main = new EffectPass(camera, ...effects);
