@@ -501,6 +501,15 @@ export class Quests implements System {
     this.refresh();
   }
 
+  /** Story object positions (dev teleports, playtests, map markers). */
+  pointsOfInterest(): Record<string, { x: number; y: number; z: number }> {
+    const out: Record<string, { x: number; y: number; z: number }> = { crate: this.crate.group.position };
+    for (const t of this.tablets) out[`tablet_${t.id}`] = t.pos;
+    for (const s of this.shards) out[`shard_${s.id}`] = s.base;
+    out.beaconSocket = this.beacon.pos;
+    return out;
+  }
+
   // ── state machine ─────────────────────────────────────────────────────────
   private done(id: StageId): boolean {
     switch (id) {
