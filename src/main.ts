@@ -9,10 +9,20 @@ async function boot(): Promise<void> {
   const loader = document.createElement('div');
   loader.className = 'boot-loader';
   loader.innerHTML = `
+    <div class="boot-glow"></div>
+    <img class="boot-emblem" src="${import.meta.env.BASE_URL}emblem.png" alt="" width="384" height="384">
     <div class="boot-title">TIDEBOUND</div>
     <div class="boot-bar"><div class="boot-fill"></div></div>
-    <div class="boot-label">Charting the island…</div>`;
+    <div class="boot-label">Charting the island…</div>
+    <div class="boot-tip"></div>`;
   ui.appendChild(loader);
+  const tips = [
+    'Coconuts carry both food and water.',
+    'Night stalkers fear fire. Keep a torch close after dusk.',
+    'Cook your catch. Raw meat does more harm than good.',
+    'The volcano is visible from nearly everywhere. Use it to find your way.',
+  ];
+  loader.querySelector<HTMLElement>('.boot-tip')!.textContent = tips[Math.floor(Math.random() * tips.length)];
   const fill = loader.querySelector<HTMLElement>('.boot-fill')!;
   const label = loader.querySelector<HTMLElement>('.boot-label')!;
 
