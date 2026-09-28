@@ -3,7 +3,12 @@
  * Headless smoke test + screenshot tool.
  *
  *   node scripts/smoke.mjs [--url http://localhost:5173] [--out shots] [--wait 4000]
- *                          [--shot name:x,y,z,yaw,pitch[,hours]] ...
+ *                          [--quality low|medium|high|ultra] [--strict-shaders]
+ *                          [--shot name:x,y,z,yaw,pitch[,hours[,rain]]] ...
+ *
+ * `rain` (0..1) forces a rain shower through the Weather system for that shot
+ * (omit it to let the weather run naturally). `--strict-shaders` also fails on
+ * WebGL shader compile warnings.
  *
  * Starts a Vite dev server if --url is not given, loads the game, starts play,
  * optionally teleports the player for each --shot and saves PNGs. Fails (exit 1)
@@ -25,6 +30,8 @@ const outDir = opt('out', 'shots');
 const waitMs = Number(opt('wait', '4000'));
 const width = Number(opt('width', '1280'));
 const height = Number(opt('height', '720'));
+const quality = opt('quality');
+const strictShaders = args.includes('--strict-shaders');
 mkdirSync(outDir, { recursive: true });
 
 let server;
@@ -46,10 +53,12 @@ const browser = await chromium.launch({
   args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
 });
 const page = await browser.newPage({ viewport: { width, height } });
+if (quality) await page.addInitScript((q) => localStorage.setItem('tidebound.quality', q), quality);
 const errors = [];
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}\n${e.stack ?? ''}`));
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+  if (strictShaders && m.type() === 'warning' && /WebGLProgram|shader|Shader/.test(m.text())) errors.push(`shader warning: ${m.text()}`);
   if (process.env.VERBOSE) console.log(`[page:${m.type()}] ${m.text()}`);
 });
 
@@ -80,8 +89,8 @@ console.log(`fps (headless, not representative): ${fps}`);
 await page.screenshot({ path: path.join(outDir, 'spawn.png') });
 for (const spec of shots) {
   const [name, rest] = spec.split(':');
-  const [x, y, z, yaw = 0, pitch = 0, hours] = rest.split(',').map(Number);
-  await page.evaluate(({ x, y, z, yaw, pitch, hours }) => {
+  const [x, y, z, yaw = 0, pitch = 0, hours, rain] = rest.split(',').map(Number);
+  await page.evaluate(({ x, y, z, yaw, pitch, hours, rain }) => {
     const g = window.__game;
     const player = g.ctx.get('player');
     const ground = g.ctx.world.heightAt(x, z);
@@ -90,7 +99,8 @@ for (const spec of shots) {
     g.ctx.state.player.yaw = yaw;
     g.ctx.state.player.pitch = pitch;
     if (Number.isFinite(hours)) g.ctx.state.time.hours = hours;
-  }, { x, y, z, yaw, pitch, hours });
+    g.ctx.get('weather')?.force?.(Number.isFinite(rain) ? rain : null);
+  }, { x, y, z, yaw, pitch, hours, rain });
   await page.waitForTimeout(2500);
   await page.screenshot({ path: path.join(outDir, `${name}.png`) });
   console.log(`shot ${name}`);
