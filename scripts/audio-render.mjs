@@ -49,18 +49,23 @@ if (!url) {
   });
 }
 
-const browser = await chromium.launch({
+const launch = () => chromium.launch({
   headless: true,
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome-stable',
   args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
 });
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+let browser = await launch();
 const errors = [];
-page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}\n${e.stack ?? ''}`));
-page.on('console', (m) => {
-  if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-  if (process.env.VERBOSE) console.log(`[page:${m.type()}] ${m.text()}`);
-});
+async function openPage() {
+  const p = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  p.on('pageerror', (e) => errors.push(`pageerror: ${e.message}\n${e.stack ?? ''}`));
+  p.on('console', (m) => {
+    if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+    if (process.env.VERBOSE) console.log(`[page:${m.type()}] ${m.text()}`);
+  });
+  return p;
+}
+let page = await openPage();
 
 let failed = false;
 const fail = (msg) => { failed = true; console.error(`FAIL ${msg}`); };
@@ -383,6 +388,11 @@ if (!only || only.includes('cpu')) {
 // ── live game: emit every event ──────────────────────────────────────────────
 if (!flag('skip-live')) {
   console.log('\n── live game events ────────────────────────────────────────────');
+  // Fresh browser: the offline renders above leave the renderer and GPU
+  // processes bloated, and the full game on top of that can crash a small box.
+  await browser.close();
+  browser = await launch();
+  page = await openPage();
   const src = readFileSync(path.join(root, 'src/core/Events.ts'), 'utf8');
   const body = src.slice(src.indexOf('export interface GameEvents'), src.indexOf('export type DayPhase'));
   const keys = [...body.matchAll(/^\s*'([^']+)':/gm)].map((m) => m[1]);
