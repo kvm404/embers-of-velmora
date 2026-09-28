@@ -1,0 +1,77 @@
+import type { ItemId } from '../gameplay/Items';
+import type { SurfaceType } from '../world/types';
+
+/**
+ * Every cross-system event lives here. Systems communicate through this bus
+ * instead of importing each other, so features can be developed independently.
+ */
+export interface GameEvents {
+  // player
+  'player:footstep': { surface: SurfaceType; sprint: boolean; position: THREEVec };
+  'player:jump': { position: THREEVec };
+  'player:land': { surface: SurfaceType; velocity: number; position: THREEVec };
+  'player:enterWater': { position: THREEVec };
+  'player:exitWater': { position: THREEVec };
+  'player:underwater': { value: boolean };
+  'player:damaged': { amount: number; source: string };
+  'player:died': { cause: string };
+  'player:respawn': { position: THREEVec };
+  'player:swing': { item: ItemId | null };
+  'player:eat': { item: ItemId };
+  'player:drink': { amount: number };
+
+  // gameplay
+  'item:pickup': { item: ItemId; count: number };
+  'item:crafted': { item: ItemId };
+  'item:equipped': { item: ItemId | null };
+  'harvest:hit': { kind: string; position: THREEVec; material: 'wood' | 'stone' | 'plant' | 'flesh' };
+  'harvest:done': { kind: string; position: THREEVec };
+  'build:placed': { item: ItemId; position: THREEVec };
+  'quest:updated': { id: string; title: string; objective: string };
+  'quest:completed': { id: string; title: string };
+  'lore:found': { id: string; title: string; text: string };
+  'toast': { text: string; kind?: 'info' | 'good' | 'warn' | 'bad' };
+
+  // world
+  'time:phase': { phase: DayPhase; day: number };
+  'weather:changed': { raining: boolean; intensity: number };
+  'creature:alert': { kind: string; position: THREEVec };
+  'creature:attack': { kind: string; position: THREEVec };
+  'creature:died': { kind: string; position: THREEVec };
+
+  // game flow
+  'game:start': Record<string, never>;
+  'game:pause': { paused: boolean };
+  'game:win': Record<string, never>;
+  'game:saved': Record<string, never>;
+  'ui:modal': { open: boolean };
+}
+
+export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night';
+/** Structural vector so events don't force a THREE import on listeners. */
+export interface THREEVec { x: number; y: number; z: number }
+
+type Handler<T> = (payload: T) => void;
+
+export class EventBus {
+  private handlers = new Map<keyof GameEvents, Set<Handler<unknown>>>();
+
+  on<K extends keyof GameEvents>(type: K, fn: Handler<GameEvents[K]>): () => void {
+    let set = this.handlers.get(type);
+    if (!set) this.handlers.set(type, (set = new Set()));
+    set.add(fn as Handler<unknown>);
+    return () => set!.delete(fn as Handler<unknown>);
+  }
+
+  emit<K extends keyof GameEvents>(type: K, payload: GameEvents[K]): void {
+    const set = this.handlers.get(type);
+    if (!set) return;
+    for (const fn of set) {
+      try {
+        (fn as Handler<GameEvents[K]>)(payload);
+      } catch (err) {
+        console.error(`[events] handler for ${String(type)} threw`, err);
+      }
+    }
+  }
+}

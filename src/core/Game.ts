@@ -1,0 +1,178 @@
+import * as THREE from 'three';
+import { Engine } from './Engine';
+import { EventBus, type DayPhase } from './Events';
+import { Input } from './Input';
+import { Physics } from './Physics';
+import { loadQuality, type QualitySettings } from './Quality';
+import type { System } from './System';
+import type { WorldQuery } from '../world/types';
+import type { ItemId } from '../gameplay/Items';
+
+/** Mutable state many systems read. Owned by the system named in each comment. */
+export interface SharedState {
+  time: {
+    /** 0..24 (Sky/DayNight writes) */
+    hours: number;
+    day: number;
+    phase: DayPhase;
+    /** 0 at night, 1 at noon, smooth. */
+    daylight: number;
+    sunDirection: THREE.Vector3;
+    moonDirection: THREE.Vector3;
+    /** Game-minutes per real second. */
+    timeScale: number;
+  };
+  weather: { rain: number; wind: THREE.Vector2; cloudiness: number };
+  player: {
+    /** Eye/camera position (PlayerController writes). */
+    position: THREE.Vector3;
+    feet: THREE.Vector3;
+    velocity: THREE.Vector3;
+    yaw: number;
+    pitch: number;
+    grounded: boolean;
+    inWater: boolean;
+    underwater: boolean;
+    sprinting: boolean;
+    alive: boolean;
+    equipped: ItemId | null;
+    torchLit: boolean;
+  };
+  /** True while menus/pause are open. Gameplay systems should idle. */
+  paused: boolean;
+  /** True once the player clicks "Play" on the title screen. */
+  started: boolean;
+}
+
+export interface GameContext {
+  engine: Engine;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  renderer: THREE.WebGLRenderer;
+  physics: Physics;
+  input: Input;
+  events: EventBus;
+  quality: QualitySettings;
+  state: SharedState;
+  /** Set by the Terrain system during init; systems registered after it can rely on it. */
+  world: WorldQuery;
+  /** Look up another system by name (prefer events for loose coupling). */
+  get<T extends System>(name: string): T | undefined;
+  /** HTML overlay root for UI. */
+  uiRoot: HTMLElement;
+}
+
+export type LoadProgress = (label: string, fraction: number) => void;
+
+export class Game {
+  readonly events = new EventBus();
+  readonly physics = new Physics();
+  readonly quality = loadQuality();
+  readonly engine: Engine;
+  readonly input: Input;
+  readonly ctx: GameContext;
+  private systems: System[] = [];
+  private timer = new THREE.Timer();
+  private accumulator = 0;
+  private elapsed = 0;
+  private running = false;
+
+  constructor(container: HTMLElement, uiRoot: HTMLElement) {
+    this.engine = new Engine(container, this.quality);
+    this.input = new Input(this.engine.canvas);
+    const state: SharedState = {
+      time: {
+        hours: 7.5, day: 1, phase: 'day', daylight: 1,
+        sunDirection: new THREE.Vector3(0.3, 0.8, 0.2).normalize(),
+        moonDirection: new THREE.Vector3(-0.3, -0.8, -0.2).normalize(),
+        timeScale: 2, // 24 game-hours = 12 real minutes
+      },
+      weather: { rain: 0, wind: new THREE.Vector2(1, 0.3), cloudiness: 0.3 },
+      player: {
+        position: new THREE.Vector3(), feet: new THREE.Vector3(), velocity: new THREE.Vector3(),
+        yaw: 0, pitch: 0, grounded: false, inWater: false, underwater: false,
+        sprinting: false, alive: true, equipped: null, torchLit: false,
+      },
+      paused: true,
+      started: false,
+    };
+    const systems = this.systems;
+    this.ctx = {
+      engine: this.engine,
+      scene: this.engine.scene,
+      camera: this.engine.camera,
+      renderer: this.engine.renderer,
+      physics: this.physics,
+      input: this.input,
+      events: this.events,
+      quality: this.quality,
+      state,
+      world: undefined as unknown as WorldQuery,
+      get: <T extends System>(name: string) => systems.find((s) => s.name === name) as T | undefined,
+      uiRoot,
+    };
+    // Expose for debugging and automated smoke tests.
+    (window as unknown as { __game: Game }).__game = this;
+  }
+
+  add(system: System): this {
+    this.systems.push(system);
+    return this;
+  }
+
+  async init(progress: LoadProgress): Promise<void> {
+    progress('Waking the physics engine', 0);
+    await this.physics.init();
+    const n = this.systems.length;
+    for (let i = 0; i < n; i++) {
+      const s = this.systems[i];
+      progress(`Loading ${s.name}`, (i + 1) / (n + 1));
+      await s.init?.(this.ctx);
+      // yield so the loading screen can repaint
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    progress('Compiling shaders', 1);
+    this.engine.renderer.compile(this.engine.scene, this.engine.camera);
+  }
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.timer.connect(document);
+    this.engine.renderer.setAnimationLoop((t) => this.frame(t));
+  }
+
+  private frame(timestamp: number): void {
+    this.timer.update(timestamp);
+    const dt = Math.min(this.timer.getDelta(), 0.1);
+    const paused = this.ctx.state.paused;
+    if (!paused) {
+      this.elapsed += dt;
+      this.accumulator += dt;
+      let steps = 0;
+      while (this.accumulator >= Physics.STEP && steps < 5) {
+        for (const s of this.systems) s.fixedUpdate?.(Physics.STEP);
+        this.physics.step();
+        this.accumulator -= Physics.STEP;
+        steps++;
+      }
+      if (steps === 5) this.accumulator = 0;
+    }
+    // update runs while paused too (menus, water animation in title screen);
+    // systems check ctx.state.paused to decide what to do.
+    for (const s of this.systems) s.update?.(dt, this.elapsed);
+    for (const s of this.systems) s.lateUpdate?.(dt);
+    this.engine.render(dt);
+    this.input.endFrame();
+  }
+
+  saveAll(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const s of this.systems) if (s.save) out[s.name] = s.save();
+    return out;
+  }
+
+  loadAll(data: Record<string, unknown>): void {
+    for (const s of this.systems) if (s.load && data[s.name] !== undefined) s.load(data[s.name]);
+  }
+}

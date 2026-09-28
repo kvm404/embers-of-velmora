@@ -1,0 +1,83 @@
+:root {
+  --ink: #f4ecd8;
+  --ink-dim: rgba(244, 236, 216, 0.7);
+  --sea: #0b2a33;
+  --gold: #e8b64c;
+  --ember: #ff7a3c;
+  --panel: rgba(12, 22, 26, 0.72);
+  --panel-border: rgba(232, 182, 76, 0.28);
+  --font-display: 'Cinzel', Georgia, serif;
+  --font-ui: 'Inter', system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+#app, #game-canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+}
+
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#ui > * { pointer-events: auto; }
+
+.boot-loader {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  background: radial-gradient(ellipse at 50% 60%, #12404a 0%, #061418 70%);
+  transition: opacity 0.8s ease;
+  z-index: 100;
+}
+
+.boot-loader.done { opacity: 0; pointer-events: none; }
+
+.boot-title {
+  font-family: var(--font-display);
+  font-size: clamp(42px, 8vw, 96px);
+  letter-spacing: 0.22em;
+  color: var(--ink);
+  text-shadow: 0 0 40px rgba(232, 182, 76, 0.35);
+}
+
+.boot-bar {
+  width: min(420px, 70vw);
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.boot-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, var(--gold), var(--ember));
+  transition: width 0.3s ease;
+}
+
+.boot-label {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--ink-dim);
+}
