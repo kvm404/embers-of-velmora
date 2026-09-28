@@ -20,8 +20,8 @@ export const ATMO = {
   rayleigh: [5.802e-3, 13.558e-3, 33.1e-3] as const,
   rayleighH: 8,
   // Humid tropical air: a bit more aerosol than the standard atmosphere.
-  mieScatter: 3.6e-3,
-  mieExtinct: 4.0e-3,
+  mieScatter: 2.4e-3,
+  mieExtinct: 2.7e-3,
   mieH: 1.25,
   mieG: 0.8,
   ozone: [0.65e-3, 1.881e-3, 0.085e-3] as const,

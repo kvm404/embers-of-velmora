@@ -24,6 +24,7 @@ void main() {
 /** Cloud functions shared by the sky dome and (cheaply) by water reflections. */
 export const CLOUDS_GLSL = /* glsl */`
 uniform sampler2D tNoise;
+uniform sampler2D tCloud;
 uniform float uCloudCover;
 uniform float uOvercast;
 uniform vec2 uWind;
@@ -42,29 +43,30 @@ float rayShell(vec3 d, float alt) {
   return -b + sqrt(max(b * b - c, 0.0));
 }
 
+float remapc(float v, float a, float b) { return clamp((v - a) / max(b - a, 1e-4), 0.0, 1.0); }
+
+// p in km on the cloud layer. tCloud: R Perlin-Worley shape, G Worley detail, B coverage map, A cirrus fBm.
 float cumulusDensity(vec2 p) {
   vec2 w = uWind * uCloudTime * 0.012;
-  vec2 q = (p + w) / 15.0;
-  // Domain warp breaks up the lattice so shapes read as billows, not blobs.
-  vec2 warp = vec2(texture2D(tNoise, q * 0.7 + 0.13).g, texture2D(tNoise, q * 0.7 + 0.61).g) - 0.5;
-  q += warp * 0.16;
-  float n = texture2D(tNoise, q).r * 0.6
-          + texture2D(tNoise, q * 3.1 + vec2(0.37, 0.11)).r * 0.27
-          + texture2D(tNoise, q * 9.7 - w * 0.02).g * 0.13;
-  float th = mix(0.62, 0.30, uCloudCover);
-  return smoothstep(th, th + 0.14 + 0.1 * uOvercast, n);
+  vec2 q = (p + w) / 9.0;
+  float cov = clamp(uCloudCover + (texture2D(tCloud, q * 0.21 + 0.31).b - 0.5) * 0.55, 0.0, 1.0);
+  float shape = texture2D(tCloud, q).r;
+  float d = remapc(shape, 1.0 - cov * 1.2 - 0.2, 1.0);
+  // Detail erodes the edges into puffs; it drifts a little against the wind so clouds evolve.
+  float det = texture2D(tCloud, q * 3.3 - w * 0.02 + vec2(0.0, uCloudTime * 0.0004)).g;
+  d = remapc(d, det * 0.3, 1.0);
+  return clamp(d * (1.8 + uOvercast), 0.0, 1.0);
 }
 
 float cirrusDensity(vec2 p) {
   vec2 w = uWind * uCloudTime * 0.02;
   vec2 dirW = normalize(uWind + vec2(1e-4));
   mat2 toWind = mat2(dirW.x, -dirW.y, dirW.y, dirW.x);
-  vec2 q = toWind * ((p + w) / 26.0);
-  q = vec2(q.x * 0.33, q.y * 1.7);
-  float streak = texture2D(tNoise, q).a;
-  float mask = texture2D(tNoise, q * 0.21 + 0.5).r;
-  float n = (1.0 - streak) * smoothstep(0.38, 0.72, mask);
-  return smoothstep(0.35, 0.9, n) * (0.55 + 0.45 * uCloudCover) * (1.0 - uOvercast);
+  vec2 q = toWind * ((p + w) / 32.0);
+  q = vec2(q.x * 0.35, q.y * 1.5);
+  float n = texture2D(tCloud, q).a * 0.65 + texture2D(tCloud, q * vec2(2.1, 2.7) + 0.37).a * 0.35;
+  float mask = texture2D(tCloud, (p + w) / 70.0 + 0.5).b;
+  return smoothstep(0.55, 0.92, n) * smoothstep(0.35, 0.75, mask) * (0.5 + 0.5 * uCloudCover) * (1.0 - uOvercast);
 }
 
 float hgPhase(float c, float g) {
@@ -148,7 +150,7 @@ vec3 starField(vec3 d) {
   // Two scales: many faint stars and a few bright ones.
   for (int layer = 0; layer < 2; layer++) {
     float scale = layer == 0 ? 210.0 : 90.0;
-    float thresh = layer == 0 ? 0.955 : 0.985;
+    float thresh = layer == 0 ? 0.972 : 0.988;
     vec3 q = p * scale;
     vec3 id = floor(q);
     vec3 f = fract(q) - 0.5;
@@ -158,7 +160,7 @@ vec3 starField(vec3 d) {
       float dd = length(f - off);
       float px = fwidth(q.x) + fwidth(q.y);
       float r = max(0.12, px * 0.9);
-      float b = smoothstep(r, r * 0.25, dd) * pow((h - thresh) / (1.0 - thresh), 2.0);
+      float b = smoothstep(r, r * 0.25, dd) * pow((h - thresh) / (1.0 - thresh), 3.0);
       b *= 0.65 + 0.35 * sin(uTime * (2.0 + h * 7.0) + h * 91.0);
       vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.7), hash13(id + 7.0));
       col += tint * b * (layer == 0 ? 1.4 : 4.0);
@@ -228,7 +230,7 @@ void main() {
     vec4 clouds = skyClouds(d, horizon);
     col = col * (1.0 - clouds.a) + clouds.rgb;
     // Horizon haze meets the fog colour exactly at the horizon.
-    float hb = pow(1.0 - clamp(d.y / 0.16, 0.0, 1.0), 4.0);
+    float hb = pow(1.0 - clamp(d.y / 0.1, 0.0, 1.0), 5.0);
     col = mix(col, horizon, hb);
   } else {
 #ifdef ENV_PASS

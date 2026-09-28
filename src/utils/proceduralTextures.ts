@@ -124,6 +124,63 @@ export function noiseTexture(): THREE.DataTexture {
   return tex;
 }
 
+/** Tileable fBm of Worley F1 (inverted, so cells are bright puffs), octave o uses cells * 2^o. */
+function tileableWorleyFbm(size: number, cells: number, octaves: number, seed: number): Float32Array {
+  const out = new Float32Array(size * size);
+  let amp = 1, norm = 0;
+  for (let o = 0; o < octaves; o++, amp *= 0.5) {
+    const { f1 } = tileableWorley(size, cells << o, seed + o * 57);
+    for (let i = 0; i < out.length; i++) out[i] += amp * Math.max(0, 1 - f1[i]);
+    norm += amp;
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= norm;
+  return out;
+}
+
+/** Stretch values in place so the 1st..99th percentile maps to 0..1. */
+function normalizeRange(a: Float32Array): void {
+  const sorted = Float32Array.from(a).sort();
+  const lo = sorted[Math.floor(a.length * 0.01)], hi = sorted[Math.floor(a.length * 0.99)];
+  const k = 1 / Math.max(hi - lo, 1e-6);
+  for (let i = 0; i < a.length; i++) a[i] = (a[i] - lo) * k;
+}
+
+const remap = (v: number, a: number, b: number, c: number, d: number) => c + ((v - a) / (b - a)) * (d - c);
+
+/**
+ * RGBA8 tileable cloud noise (after Schneider's Perlin-Worley):
+ *  R: Perlin-Worley base shape (billowy fBm; low values are gaps)
+ *  G: Worley fBm detail used to erode edges into cauliflower puffs
+ *  B: very low-frequency fBm for cloud-cover variation (a "weather map")
+ *  A: medium fBm with no cellular structure, used (stretched) for cirrus
+ */
+export function cloudNoiseTexture(): THREE.DataTexture {
+  const key = 'cloudNoise';
+  if (cache.has(key)) return cache.get(key) as THREE.DataTexture;
+  const size = 256;
+  const perlin = tileableFbm(size, 4, 6, 501, 0.55);
+  const worleyBase = tileableWorleyFbm(size, 4, 3, 503);
+  const detail = tileableWorleyFbm(size, 8, 3, 509);
+  const cover = tileableFbm(size, 2, 3, 521);
+  const cirrus = tileableFbm(size, 8, 5, 523, 0.6);
+  const pw = new Float32Array(size * size);
+  // Perlin-Worley: dilate the fBm with the Worley puffs so shapes are rounded, not smeared.
+  for (let i = 0; i < pw.length; i++) pw[i] = remap(perlin[i], worleyBase[i] - 1, 1, 0, 1);
+  for (const ch of [pw, detail, cover, cirrus]) normalizeRange(ch);
+  const data = new Uint8Array(size * size * 4);
+  const to8 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+  for (let i = 0; i < size * size; i++) {
+    data[i * 4] = to8(pw[i]);
+    data[i * 4 + 1] = to8(detail[i]);
+    data[i * 4 + 2] = to8(cover[i]);
+    data[i * 4 + 3] = to8(cirrus[i]);
+  }
+  const tex = finish(new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType));
+  tex.name = 'proc.cloudNoise';
+  cache.set(key, tex);
+  return tex;
+}
+
 /** Tileable water normal map (RG = normal.xz * 0.5 + 0.5, B = normal.y, A = height). */
 export function waterNormalTexture(): THREE.DataTexture {
   const key = 'waterNormal';

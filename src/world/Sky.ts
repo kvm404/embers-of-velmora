@@ -8,7 +8,7 @@ import {
   buildTransmittanceLUT, transmittanceTexture,
 } from './sky/Atmosphere';
 import { SKY_FRAG, SKY_VERT } from './sky/skyShaders';
-import { noiseTexture } from '../utils/proceduralTextures';
+import { cloudNoiseTexture, noiseTexture } from '../utils/proceduralTextures';
 import { clamp, lerp, smoothstep } from '../utils/noise';
 import { LAGOON_RADIUS, LANDMARK_XZ, LAGOON_WATER_LEVEL } from './IslandGen';
 
@@ -102,6 +102,7 @@ export class Sky implements System {
     this.uniforms = {
       tSkyLUT: { value: null },
       tNoise: { value: noise },
+      tCloud: { value: cloudNoiseTexture() },
       tTransmittance: { value: null },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
