@@ -39,7 +39,7 @@ export class DevTools implements System {
     (window as unknown as { __dev: typeof api }).__dev = api;
     this.buildPanel();
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Backquote' && this.panel) this.panel.hidden = !this.panel.hidden;
+      if (e.code === 'Backquote' && this.panel) this.panel.style.display = this.panel.style.display === 'none' ? 'flex' : 'none';
     });
   }
 
@@ -98,9 +98,8 @@ export class DevTools implements System {
   private buildPanel(): void {
     const el = document.createElement('div');
     el.className = 'dev-panel';
-    el.hidden = true;
     el.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;background:rgba(10,14,18,.85);color:#dde;'
-      + 'font:12px/1.4 ui-monospace,monospace;padding:8px;border-radius:6px;display:flex;flex-direction:column;gap:4px;pointer-events:auto;max-width:220px';
+      + 'font:12px/1.4 ui-monospace,monospace;padding:8px;border-radius:6px;display:none;flex-direction:column;gap:4px;pointer-events:auto;max-width:220px';
     const btn = (label: string, fn: () => unknown) => {
       const b = document.createElement('button');
       b.textContent = label;
