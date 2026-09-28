@@ -1,5 +1,5 @@
 import { Vox, rr, jit, mtof, sweep } from './dsp';
-import { bell, formantVoice, VOWEL } from './sounds';
+import { bell, VOWEL } from './sounds';
 
 /**
  * Music instruments. Pitches are MIDI note numbers; `at` is absolute time.
@@ -121,17 +121,44 @@ export function bowed(v: Vox, at: number, m: number, dur: number, peak: number, 
   v.chain(pre, v.filter('peaking', f * 2.5, 1, 4), v.ahr(at, attack, Math.max(0, dur - attack), rel, peak), v.out);
 }
 
-/** Choir "aah": several formant voices with independent vibrato. */
+/**
+ * Choir "aah": two slightly detuned glottal sources per note, each with its own
+ * vibrato and entry, summed into one shared breath + formant bank (a single
+ * vowel filter for the whole section keeps it cheap).
+ */
 export function choir(v: Vox, at: number, notes: number[], dur: number, peak: number): void {
+  const attack = 1.2;
+  const release = 2;
+  const hold = Math.max(0, dur - attack);
+  const len = attack + hold + release + 0.2;
+  const mix = v.gain(1 / Math.sqrt(notes.length * 2));
   for (const m of notes) {
     for (let k = 0; k < 2; k++) {
       const f = mtof(m) * jit(1, 0.003);
-      formantVoice(v, {
-        at: at + rr(0, 0.15), pitch: [[0, f]], formants: VOWEL.ah, attack: 1.2, hold: Math.max(0, dur - 1.2), release: 2,
-        peak: peak / Math.sqrt(notes.length * 2), breath: 0.25, vibHz: rr(4.5, 5.5), vib: f * 0.008, lowpass: 3500,
-      });
+      const st = at + rr(0, 0.15);
+      const o = v.osc('sawtooth', f, st, len);
+      const lfo = v.osc('sine', rr(4.5, 5.5), st, len);
+      const depth = v.gain(0);
+      depth.gain.setValueAtTime(0, st);
+      depth.gain.linearRampToValueAtTime(f * 0.008, st + 0.8);
+      lfo.connect(depth);
+      depth.connect(o.frequency);
+      v.chain(o, v.ahr(st, attack, hold, release, 1), v.pan(rr(-0.4, 0.4)), mix);
     }
   }
+  const breath = v.noise('pink', at, len);
+  const bg = v.gain(0.4);
+  breath.connect(bg);
+  bg.connect(mix);
+  const sum = v.gain(2.2);
+  for (const fm of VOWEL.ah) {
+    const bp = v.filter('bandpass', fm.f, fm.q);
+    const g = v.gain(fm.g);
+    mix.connect(bp);
+    bp.connect(g);
+    g.connect(sum);
+  }
+  v.chain(sum, v.filter('lowpass', 3500, 0.7), v.ahr(at, attack, hold, release, peak), v.out);
 }
 
 /** Soft brass: saws with a filter swell, for the finale theme. */
