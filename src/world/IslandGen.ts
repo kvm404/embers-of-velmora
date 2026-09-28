@@ -267,10 +267,23 @@ export class IslandGen {
 
   /** 0..1 trail mask with a noisy, trodden edge. */
   pathAt(x: number, z: number): number {
-    const n = this.nearestTrail(x, z, false);
-    if (n.trail < 0) return 0;
+    const d = this.trailDist(x, z);
+    if (d > 1e8) return 0;
     const edge = this.detail.noise(x * 0.35, z * 0.35) * 0.45;
-    return smoothstep(1.1, -0.3, n.d + edge);
+    return smoothstep(1.1, -0.3, d + edge);
+  }
+
+  private memoX = NaN;
+  private memoZ = NaN;
+  private memoD = 1e9;
+  /** Distance to the nearest trail edge (1e9 if none); memoised for repeated queries at one point. */
+  private trailDist(x: number, z: number): number {
+    if (x === this.memoX && z === this.memoZ) return this.memoD;
+    const n = this.nearestTrail(x, z, false);
+    this.memoX = x;
+    this.memoZ = z;
+    this.memoD = n.trail < 0 ? 1e9 : n.d;
+    return this.memoD;
   }
 
   // ───────────────────────────── height field ─────────────────────────────
@@ -460,21 +473,30 @@ export class IslandGen {
   /** 0..1 how strongly a spot must stay free of plants/props (trails, landmark pads, spawn beach). */
   clearingAt(x: number, z: number): number {
     let c = 0;
-    const t = this.nearestTrail(x, z, false);
-    if (t.trail >= 0) c = smoothstep(2.2, 0.2, t.d);
-    const disc = (cx: number, cz: number, r: number, f: number) => {
-      const d = Math.hypot(x - cx, z - cz);
+    const td = this.trailDist(x, z);
+    if (td < 1e8) c = smoothstep(2.2, 0.2, td);
+    const discs = this.clearDiscs;
+    for (let i = 0; i < discs.length; i += 4) {
+      const d = Math.hypot(x - discs[i], z - discs[i + 1]);
+      const r = discs[i + 2], f = discs[i + 3];
       if (d < r + f) c = Math.max(c, smoothstep(r + f, r, d));
-    };
-    disc(this.spawn.x, this.spawn.z, 14, 8);
-    disc(this.wreck.x, this.wreck.z, 20, 8);
-    disc(LANDMARK_XZ.ruins.x, LANDMARK_XZ.ruins.z, 30, 6);
-    disc(LANDMARK_XZ.temple.x, LANDMARK_XZ.temple.z, 26, 5);
-    disc(LANDMARK_XZ.beacon.x, LANDMARK_XZ.beacon.z, 12, 4);
-    disc(LANDMARK_XZ.lighthouse.x, LANDMARK_XZ.lighthouse.z, 12, 4);
-    disc(GROTTO.x, GROTTO.z, 11, 4);
+    }
     return c;
   }
+
+  /** x, z, radius, falloff for every spot that must stay clear. */
+  private get clearDiscs(): number[] {
+    return (this.discCache ??= [
+      this.spawn.x, this.spawn.z, 14, 8,
+      this.wreck.x, this.wreck.z, 20, 8,
+      LANDMARK_XZ.ruins.x, LANDMARK_XZ.ruins.z, 30, 6,
+      LANDMARK_XZ.temple.x, LANDMARK_XZ.temple.z, 26, 5,
+      LANDMARK_XZ.beacon.x, LANDMARK_XZ.beacon.z, 12, 4,
+      LANDMARK_XZ.lighthouse.x, LANDMARK_XZ.lighthouse.z, 12, 4,
+      GROTTO.x, GROTTO.z, 11, 4,
+    ]);
+  }
+  private discCache: number[] | null = null;
 
   /** 0..1 jungle density: 0 on beaches, dense in the humid lowlands, thinning up the volcano. */
   jungleAt(x: number, z: number): number {
