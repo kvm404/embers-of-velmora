@@ -242,6 +242,8 @@ export class Crabs implements Species {
     this.batches.clawL.setColor(c.sClaw[0], c.tint);
     this.batches.clawR.setColor(c.sClaw[1], c.tint);
     this.placeFeet(c);
+    c.targetPos.x = c.pos.x; c.targetPos.y = c.pos.y + 0.08; c.targetPos.z = c.pos.z;
+    c.collider.setTranslation({ x: c.pos.x, y: c.pos.y + 0.1 * c.scale, z: c.pos.z });
     c.collider.setEnabled(true);
     c.visible = true;
   }

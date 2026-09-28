@@ -155,6 +155,7 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
     p.headYaw = 0; p.headPitch = 0; p.hp = 0; p.hr = 0; p.pitch = 0; p.roll = 0;
     b.mover.setEnabled(true);
     b.mover.place(x, y + 0.05, z);
+    b.targetPos.x = x; b.targetPos.y = y + this.cfg.hitbox.offY; b.targetPos.z = z;
     this.onSpawn(b);
   }
 
