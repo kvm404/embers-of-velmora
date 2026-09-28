@@ -34,7 +34,14 @@ export interface SharedState {
     /** Game-minutes per real second. */
     timeScale: number;
   };
-  weather: { rain: number; wind: THREE.Vector2; cloudiness: number };
+  /** world/Weather writes. rain/cloudiness/wetness 0..1; wind in m/s-ish (length = strength). */
+  weather: {
+    rain: number; wind: THREE.Vector2; cloudiness: number;
+    /** 0..1 how wet surfaces are (rises in rain, dries in sun). */
+    wetness: number;
+    /** 0..1 current lightning flash brightness (Sky/PostFX brighten the scene). */
+    lightning: number;
+  };
   player: {
     /** Eye/camera position (PlayerController writes). */
     position: THREE.Vector3;
@@ -121,7 +128,7 @@ export class Game {
         moonDirection: new THREE.Vector3(-0.3, -0.8, -0.2).normalize(),
         timeScale: 2, // 24 game-hours = 12 real minutes
       },
-      weather: { rain: 0, wind: new THREE.Vector2(1, 0.3), cloudiness: 0.3 },
+      weather: { rain: 0, wind: new THREE.Vector2(1, 0.3), cloudiness: 0.3, wetness: 0, lightning: 0 },
       player: {
         position: new THREE.Vector3(), feet: new THREE.Vector3(), velocity: new THREE.Vector3(),
         yaw: 0, pitch: 0, grounded: false, inWater: false, underwater: false,
