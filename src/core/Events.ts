@@ -36,6 +36,8 @@ export interface GameEvents {
   // world
   'time:phase': { phase: DayPhase; day: number };
   'weather:changed': { raining: boolean; intensity: number };
+  /** A lightning strike (flash starts now). `distance` in metres; thunder should lag ~distance/343 s. */
+  'weather:lightning': { distance: number; intensity: number };
   'creature:alert': { kind: string; position: THREEVec };
   'creature:attack': { kind: string; position: THREEVec };
   'creature:died': { kind: string; position: THREEVec };
