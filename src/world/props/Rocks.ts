@@ -79,7 +79,7 @@ export function rockShape(variant: number, detail = variant === 2 ? 2 : 3): Rock
 /** Small angular flint nodule. */
 export function flintModel(): GeoBuilder {
   const rand = mulberry32(77);
-  const g = new THREE.OctahedronGeometry(0.1, 0).toNonIndexed();
+  const g = new THREE.OctahedronGeometry(0.1, 0); // already non-indexed
   const pos = g.attributes.position as THREE.BufferAttribute;
   const p = new THREE.Vector3();
   const moved = new Map<string, THREE.Vector3>();
