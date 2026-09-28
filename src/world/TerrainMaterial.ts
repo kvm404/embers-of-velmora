@@ -203,8 +203,9 @@ TSurf terrainSurface() {
     if (bB.y > 0.0) {
       // ash: warm grey tephra, dark basalt streaks down the slope, rusty oxidised patches
       vec3 c = mix(tbSrgb(vec3(0.3, 0.27, 0.25)), tbSrgb(vec3(0.43, 0.39, 0.36)), r1.r * 0.6 + nFine.r * 0.4);
-      float streakA = tN(vec2(atan(p.y - uVolcano.y, p.x - uVolcano.x) * 9.0, length(p - uVolcano.xy) * 0.012)).r;
-      c = mix(c, tbSrgb(vec3(0.17, 0.155, 0.15)), smoothstep(0.55, 0.8, streakA) * 0.7);
+      float vd = length(p - uVolcano.xy);
+      float streakA = tN(vec2(atan(p.y - uVolcano.y, p.x - uVolcano.x) * 3.0 + nLarge.r * 0.8, vd * 0.01)).r;
+      c = mix(c, tbSrgb(vec3(0.19, 0.17, 0.16)), smoothstep(0.55, 0.85, streakA) * 0.45 * smoothstep(uVolcano.z, uVolcano.z + 15.0, vd));
       c = mix(c, tbSrgb(vec3(0.5, 0.31, 0.22)), smoothstep(0.5, 0.82, nLarge.r * 0.7 + nMed.r * 0.3) * 0.5); // oxidised ash
       c *= 0.9 + 0.2 * nMicro.r * nearF; // grit
       c *= 1.0 - 0.4 * smoothstep(0.22, 0.1, r2.g) * nearF;     // vesicles

@@ -294,23 +294,32 @@ export class IslandGen {
     return lerp(-40, -1.5, smoothstep(85, 40, r)) + smoothstep(40, 20, r) * 4.5 + smoothstep(24, 8, r) * 12;
   }
 
-  /** Smooth crater: outer cone slope up to a rounded rim, steep inner wall, flat lava floor. */
+  /**
+   * Crater: outer cone up to a broad, walkable rim (a ~6 m wide band with a
+   * gentle crown), then a steep inner wall down to the flat lava floor.
+   */
   private summit(vx: number, vz: number, vr: number): number {
     const a = Math.atan2(vz, vx);
     const ca = Math.cos(a), sa = Math.sin(a);
-    const rimR = VOLCANO.rimRadius + this.detail.noise(ca * 1.3 + 5, sa * 1.3) * 2.5;
-    const rimH = VOLCANO.rimHeight + this.detail.noise(ca * 1.1 - 3, sa * 1.1 + 7) * 4
-      + this.detail.noise(ca * 3.5, sa * 3.5) * 1.2;
-    if (vr >= rimR) {
-      const d = vr - rimR;
-      // Rounded crest (quadratic over the first 4 m), then ~30° easing to ~22°.
-      const crest = d < 4 ? d * d / 8 : d - 2;
+    const rimR = VOLCANO.rimRadius + this.detail.noise(ca * 1.3 + 5, sa * 1.3) * 1.6;
+    const rimH = VOLCANO.rimHeight + this.detail.noise(ca * 1.1 - 3, sa * 1.1 + 7) * 2.2
+      + this.detail.noise(ca * 3.5, sa * 3.5) * 0.5;
+    const inner = rimR - 4, outer = rimR + 2.5;
+    if (vr >= outer) {
+      const d = vr - outer;
+      // Rounded shoulder (quadratic over the first 5 m), then ~30° easing to ~22°.
+      const crest = d < 5 ? d * d / 10 : d - 2.5;
       return rimH - 0.6 * crest + 0.0024 * d * d;
     }
-    const t = smoothstep(VOLCANO.floorRadius, rimR, vr);
+    if (vr >= inner) {
+      // Rim walk: highest along the middle, dipping ~0.4 m toward both edges.
+      const u = (vr - inner) / (outer - inner) * 2 - 1;
+      return rimH - 0.4 * u * u;
+    }
+    const t = smoothstep(VOLCANO.floorRadius, inner, vr);
     const floor = VOLCANO.floorHeight + this.detail.fbm(vx * 0.12, vz * 0.12, 2) * 1.1;
-    // Inner wall: steep, slightly concave; lip rounded.
-    return lerp(floor, rimH, Math.pow(t, 1.6));
+    // Inner wall: steep and slightly concave, with a rounded lip.
+    return lerp(floor, rimH - 0.4, Math.pow(t, 1.35));
   }
 
   /** Height before landmark pads are applied. */
