@@ -23,6 +23,10 @@ import { Journal } from './ui/Journal';
 import { MapUi } from './ui/MapUi';
 import { Menus } from './ui/Menus';
 import { UiDemo } from './ui/UiDemo';
+import { AudioEngine } from './audio/AudioEngine';
+import { Sfx } from './audio/Sfx';
+import { Ambience } from './audio/Ambience';
+import { Music } from './audio/Music';
 
 /**
  * System registration order matters: init() runs top-to-bottom and
@@ -52,6 +56,10 @@ export function registerSystems(game: Game): void {
   // ── creatures ──────────────────────────────────────
   game.add(new Creatures());
   // ── audio ──────────────────────────────────────────
+  game.add(new AudioEngine());
+  game.add(new Sfx());
+  game.add(new Ambience());
+  game.add(new Music());
   // ── ui ─────────────────────────────────────────────
   game.add(new UiDemo()); // ?uidemo only; before Hud so its pinned sample values win each frame
   game.add(new Hud());
