@@ -92,10 +92,11 @@ await state((s) => { s.survival.health = 14; s.survival.stamina = 12; s.interact
 await emit('player:damaged', { amount: 18, source: 'boar' });
 await wait(120);
 await shot('lowhp');
-await state((s) => { s.survival.health = 64; s.survival.stamina = 55; s.player.underwater = true; s.interaction.label = 'Palm Tree'; });
+// PlayerController recomputes `underwater` every physics step; park it (alive=false) so the flag sticks.
+await state((s) => { s.survival.health = 64; s.survival.stamina = 55; s.player.alive = false; s.player.underwater = true; s.interaction.label = 'Palm Tree'; });
 await wait(600);
 await shot('underwater');
-await state((s) => { s.player.underwater = false; });
+await state((s) => { s.player.underwater = false; s.player.alive = true; });
 
 // Panels via their real hotkeys.
 await emit('quest:completed', { id: 'washed_ashore', title: 'Washed Ashore' });

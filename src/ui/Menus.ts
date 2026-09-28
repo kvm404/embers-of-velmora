@@ -197,13 +197,29 @@ export class Menus implements System {
     const { state } = this.ctx;
     state.started = false;
     if (!this.title.isConnected) this.ctx.uiRoot.appendChild(this.title);
-    const hasSave = !!this.saveApi?.hasSave?.();
-    this.continueBtn.disabled = !hasSave;
-    const day = this.saveApi?.savedDay?.();
-    this.continueBtn.querySelector('.sub')!.textContent = hasSave ? (day ? `Day ${day}` : 'Resume your voyage') : 'No voyage saved';
+    this.syncContinue();
     this.confirm.classList.remove('show');
     requestAnimationFrame(() => this.title.classList.add('show'));
     this.focusFirst(this.title);
+  }
+
+  /** Continue is only live with a save. Re-checked while the title is open: the save system may load late. */
+  private syncContinue(): void {
+    let hasSave = false;
+    let day: number | undefined;
+    try {
+      hasSave = !!this.saveApi?.hasSave?.();
+      day = hasSave ? this.saveApi?.savedDay?.() : undefined;
+    } catch (err) { console.warn('[menus] save query failed', err); }
+    const sub = hasSave ? (day ? `Day ${day}` : 'Resume your voyage') : 'No voyage saved';
+    if (this.continueBtn.disabled === !hasSave && this.continueBtn.dataset.sub === sub) return;
+    const wasDisabled = this.continueBtn.disabled;
+    this.continueBtn.disabled = !hasSave;
+    this.continueBtn.dataset.sub = sub;
+    // A save that appears after the title opened should become the default choice.
+    const active = document.activeElement;
+    if (wasDisabled && hasSave && !this.sheet && (active === document.body || this.title.contains(active))) this.continueBtn.focus({ preventScroll: true });
+    this.continueBtn.querySelector('.sub')!.textContent = sub;
   }
 
   private hideTitle(): void {
@@ -554,7 +570,7 @@ export class Menus implements System {
     this.win.querySelector('.tb-win-lede')!.textContent =
       `On day ${days}, a ship answered the light. The island let you go.`;
     const s = this.stats;
-    const km = s.distance >= 1000 ? `${(s.distance / 1000).toFixed(1)} km` : `${Math.round(s.distance)} m`;
+    const km = s.distance >= 1000 ? `${(s.distance / 1000).toFixed(1)}<small>km</small>` : `${Math.round(s.distance)}<small>m</small>`;
     const cells: Array<[string, string]> = [
       ['Days survived', String(days)],
       ['Distance walked', km],
@@ -613,7 +629,14 @@ export class Menus implements System {
       this.hasLastPos = true;
     }
     this.flyT += dt;
+    this.continuePoll -= dt;
+    if (this.continuePoll <= 0 && this.modals.isOpen('title')) {
+      this.continuePoll = 0.5;
+      this.syncContinue();
+    }
   }
+
+  private continuePoll = 0;
 
   /** Runs after CameraRig: cinematic orbit around Kaelu on the title and win screens. */
   lateUpdate(): void {

@@ -215,7 +215,8 @@ export class Hud implements System {
 
   update(dt: number): void {
     const { state } = this.ctx;
-    const visible = state.started && !getModals(this.ctx).isOpen('title');
+    const m = getModals(this.ctx);
+    const visible = state.started && !m.isOpen('title') && !m.isOpen('death') && !m.isOpen('win');
     toggle(this.root, 'show', visible);
     this.updateFps(dt);
     if (!visible) return;

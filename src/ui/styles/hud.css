@@ -58,12 +58,26 @@ kbd {
   36% { opacity: 0.98; }
 }
 .tb-fx-water {
+  overflow: hidden;
   background:
-    radial-gradient(ellipse 90% 80% at 50% 20%, rgba(80, 200, 210, 0.12), transparent 60%),
-    linear-gradient(180deg, rgba(20, 110, 130, 0.35), rgba(4, 36, 52, 0.62));
+    radial-gradient(ellipse 70% 60% at 50% 45%, transparent 35%, rgba(2, 22, 34, 0.7) 100%),
+    radial-gradient(ellipse 90% 70% at 50% -10%, rgba(110, 220, 225, 0.28), transparent 65%),
+    linear-gradient(180deg, rgba(18, 118, 138, 0.42), rgba(4, 40, 58, 0.7));
   transition: opacity 0.35s ease;
 }
+/* God rays drifting down from the surface. */
+.tb-fx-water::before {
+  content: '';
+  position: absolute;
+  inset: -20% -40% 30%;
+  background: repeating-linear-gradient(100deg, transparent 0 7%, rgba(170, 240, 240, 0.09) 9%, transparent 12% 19%, rgba(170, 240, 240, 0.05) 21%, transparent 24%);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent);
+  mask-image: linear-gradient(180deg, #000, transparent);
+  animation: tb-rays 9s ease-in-out infinite alternate;
+}
+@keyframes tb-rays { from { transform: translateX(-4%) skewX(-4deg); } to { transform: translateX(4%) skewX(4deg); } }
 .tb-fx-water.on { opacity: 1; }
+.tb-fx-water:not(.on)::before { animation-play-state: paused; }
 
 /* ── compass ── */
 .tb-compass {
@@ -162,10 +176,19 @@ kbd {
   gap: calc(var(--s) * 18);
   transition: opacity 0.4s ease, filter 0.4s ease;
 }
-.tb-clock { display: flex; align-items: center; gap: calc(var(--s) * 12); }
+.tb-clock {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--s) * 12);
+  padding: calc(var(--s) * 8) calc(var(--s) * 16) calc(var(--s) * 8) calc(var(--s) * 14);
+  border-radius: calc(var(--s) * 30);
+  background: linear-gradient(270deg, rgba(8, 18, 22, 0.72), rgba(8, 18, 22, 0.42));
+  box-shadow: inset 0 0 0 1px var(--hairline-soft);
+  backdrop-filter: blur(6px);
+}
 .tb-clock-dial { position: relative; width: calc(var(--s) * 64); height: calc(var(--s) * 36); }
 .tb-clock-dial svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.tb-clock-dial .arc { fill: none; stroke: rgba(242, 230, 201, 0.35); stroke-width: 1; stroke-dasharray: 1.5 3; }
+.tb-clock-dial .arc { fill: none; stroke: rgba(242, 230, 201, 0.55); stroke-width: 1; stroke-dasharray: 1.5 3; }
 .tb-clock-dial .horizon { stroke: var(--hairline); stroke-width: 1.2; }
 .tb-clock-body {
   position: absolute;
@@ -192,7 +215,8 @@ kbd {
   max-width: calc(var(--s) * 320);
   padding: calc(var(--s) * 12) calc(var(--s) * 16) calc(var(--s) * 13) calc(var(--s) * 20);
   text-align: right;
-  background: linear-gradient(270deg, rgba(8, 18, 22, 0.62), rgba(8, 18, 22, 0.18));
+  background: linear-gradient(270deg, rgba(8, 18, 22, 0.76), rgba(8, 18, 22, 0.34));
+  backdrop-filter: blur(6px);
   border-right: 2px solid var(--gold);
   text-shadow: var(--shadow-text);
 }
@@ -352,17 +376,22 @@ kbd {
 /* ── vitals ── */
 .tb-vitals {
   position: absolute;
-  left: calc(var(--s) * 30);
-  bottom: calc(var(--s) * 28);
+  left: calc(var(--s) * 28);
+  bottom: calc(var(--s) * 24);
   display: flex;
-  gap: calc(var(--s) * 10);
+  gap: calc(var(--s) * 6);
+  padding: calc(var(--s) * 8) calc(var(--s) * 12) calc(var(--s) * 10);
+  border-radius: calc(var(--s) * 44);
+  background: linear-gradient(180deg, rgba(10, 22, 26, 0.58), rgba(6, 14, 17, 0.72));
+  box-shadow: inset 0 0 0 1px var(--hairline-soft), 0 calc(var(--s) * 8) calc(var(--s) * 24) rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
   transition: opacity 0.4s ease, filter 0.4s ease;
 }
 .tb-gauge {
   --c: var(--parchment);
   position: relative;
-  width: calc(var(--s) * 60);
-  height: calc(var(--s) * 60);
+  width: calc(var(--s) * 66);
+  height: calc(var(--s) * 66);
   color: var(--c);
 }
 .tb-gauge.health { --c: var(--coral); }
@@ -400,12 +429,12 @@ kbd {
 .tb-gauge-label {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--s) * -2);
+  bottom: calc(var(--s) * -3);
   transform: translateX(-50%);
-  font: 600 calc(var(--s) * 8.5) / 1 var(--font-ui);
-  letter-spacing: 0.18em;
+  font: 600 max(8.5px, calc(var(--s) * 9.5)) / 1 var(--font-ui);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(242, 230, 201, 0.55);
+  color: rgba(242, 230, 201, 0.78);
   text-shadow: var(--shadow-text);
   white-space: nowrap;
 }
@@ -618,6 +647,6 @@ kbd {
 .tb-fps.show { display: block; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tb-gauge.crit, .tb-stamina.crit, .tb-fx-low.on { animation: none; }
+  .tb-gauge.crit, .tb-stamina.crit, .tb-fx-low.on, .tb-fx-water::before { animation: none; }
   .tb-quest.updated { animation: none; }
 }
