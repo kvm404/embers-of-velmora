@@ -130,6 +130,7 @@ const DANGER_B = [1, 0, 0, 0, 0, 0, 0.6, 0, 0.85, 0, 0, 0.6, 0, 0, 0.45, 0];
 const DANGER_FILL = [1, 0, 0, 0, 0.6, 0, 0, 0, 0.9, 0, 0.5, 0, 0.6, 0.5, 0.7, 0.8];
 const OSTINATO = [38, 38, 41, 38, 39, 38, 36, 38];
 const MAX_VOICES = 64;
+const MAX_VOICES_LITE = 36;
 
 export class Composer {
   readonly out: GainNode;
@@ -150,7 +151,11 @@ export class Composer {
   private dangerBar = 0;
   private started = false;
 
-  constructor(readonly ac: BaseAudioContext, dest: AudioNode, reverb: AudioNode | null) {
+  /**
+   * `lite` (low quality): single-oscillator pads and a lower cap on optional
+   * voices (melody ornaments and percussion are dropped first).
+   */
+  constructor(readonly ac: BaseAudioContext, dest: AudioNode, reverb: AudioNode | null, private readonly lite = false) {
     this.out = ac.createGain();
     this.out.connect(dest);
     const mk = (wet: number) => {
@@ -203,7 +208,7 @@ export class Composer {
     const now = this.ac.currentTime;
     const rising = level > this.dangerTarget;
     this.dangerTarget = level;
-    this.danger.gain.setTargetAtTime(level, now, rising ? 0.6 : 3.5);
+    this.danger.gain.setTargetAtTime(level * 0.75, now, rising ? 0.6 : 3.5);
     this.main.gain.setTargetAtTime(1 - 0.55 * level, now, rising ? 0.8 : 3);
     if (level > 0) this.dangerUntil = Infinity;
     else this.dangerUntil = now + 14;
@@ -277,7 +282,7 @@ export class Composer {
   // ── internals ──────────────────────────────────────────────────────────────
 
   private voice(layer: Tracked['layer'], at: number, optional = false): Vox | null {
-    if (optional && this.voices.length > MAX_VOICES) return null;
+    if (optional && this.voices.length > (this.lite ? MAX_VOICES_LITE : MAX_VOICES)) return null;
     const bus = layer === 'main' ? this.main : layer === 'danger' ? this.danger : this.sting;
     const v = new Vox(this.ac, bus, at);
     this.voices.push({ v, layer });
@@ -324,7 +329,7 @@ export class Composer {
     const swing = step % 2 === 1 ? sd * 0.12 : 0;
     const t = Math.max(t0 + human, this.ac.currentTime + 0.005);
     switch (e.k) {
-      case 'pad': { const v = this.voice('main', t); if (v) I.pad(v, t, e.notes, e.steps * sd, e.peak, e.bright); break; }
+      case 'pad': { const v = this.voice('main', t); if (v) I.pad(v, t, e.notes, e.steps * sd, e.peak, e.bright, undefined, undefined, this.lite); break; }
       case 'bass': { const v = this.voice('main', t); if (v) I.softBass(v, t, e.m, e.steps * sd, e.peak); break; }
       case 'drone': { const v = this.voice('main', t); if (v) I.drone(v, t, e.notes, e.steps * sd, e.peak); break; }
       case 'bowed': { const v = this.voice('main', t); if (v) I.bowed(v, t, e.m, e.steps * sd, e.peak); break; }

@@ -28,7 +28,7 @@ export class Music implements System {
     this.engine = ctx.get<AudioEngine>('audio');
     if (!this.engine) return;
     this.engine.onReady((ac) => {
-      this.composer = new Composer(ac, this.engine!.buses.music, this.engine!.hallReverb);
+      this.composer = new Composer(ac, this.engine!.buses.music, this.engine!.hallReverb, ctx.quality.level === 'low');
       this.composer.setMood(this.desiredMood(), true);
       this.composer.start(ac.currentTime + 0.3);
     });

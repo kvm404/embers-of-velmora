@@ -7,19 +7,22 @@ import { bell, VOWEL } from './sounds';
  */
 
 /** Warm analog pad: detuned saws through a 24 dB low-pass with a slow bloom. */
-export function pad(v: Vox, at: number, notes: number[], dur: number, peak: number, bright = 0.5, attack = 1.6, release = 2.5): void {
+export function pad(v: Vox, at: number, notes: number[], dur: number, peak: number, bright = 0.5, attack = 1.6, release = 2.5, lite = false): void {
   const bus = v.gain(1);
+  const lowest = Math.min(...notes);
   for (const m of notes) {
     const f = mtof(m);
     const p = v.pan(rr(-0.5, 0.5));
-    for (const det of [-7, 6]) {
-      const o = v.osc('sawtooth', f, at, dur + release + 0.2, det + rr(-2, 2));
-      const g = v.gain(0.5);
-      v.chain(o, g, p);
+    // Lite (low quality): one saw per note instead of a detuned pair.
+    const g = v.gain(lite ? 0.8 : 0.5);
+    for (const det of lite ? [rr(-4, 4)] : [-7, 6]) v.osc('sawtooth', f, at, dur + release + 0.2, det + rr(-2, 2)).connect(g);
+    g.connect(p);
+    if (m === lowest) {
+      // One sub-octave under the whole chord (not per note) for warmth.
+      const sub = v.osc('triangle', f / 2, at, dur + release + 0.2);
+      const sg = v.gain(0.35 * Math.sqrt(notes.length));
+      v.chain(sub, sg, bus);
     }
-    const sub = v.osc('triangle', f / 2, at, dur + release + 0.2);
-    const sg = v.gain(0.35);
-    v.chain(sub, sg, p);
     p.connect(bus);
   }
   const lp1 = v.filter('lowpass', 300, 0.6);
