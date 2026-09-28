@@ -29,7 +29,7 @@ const DROWN_DPS = 10;
 const FALL_SAFE_SPEED = 12;            // ≈ 3.8 m drop
 const FALL_DAMAGE_PER_MS = 5.5;
 /** Past this distance from any shore, open-sea swimming exhausts the player. */
-export const DEEP_WATER_DISTANCE = 45;
+export const DEEP_WATER_DISTANCE = 60;
 const DEEP_STAMINA_DRAIN = 22;
 const DEEP_DPS = 6;
 const RESPAWN_DELAY = 3.2;
