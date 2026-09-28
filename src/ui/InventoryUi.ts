@@ -6,11 +6,21 @@ import { glyph, itemIconImg } from './icons';
 import { getModals } from './Modals';
 import { createPanel } from './panel';
 
-interface CraftingApi extends System {
-  canCraft?(recipe: Recipe): boolean;
+interface RecipeStatus {
+  craftable: boolean;
+  ingredients: Array<{ item: ItemId; need: number; have: number }>;
+  needsFire: boolean;
+  nearFire: boolean;
+  reason: string | null;
 }
 
-const FIRE_RANGE = 6; // metres from a lit campfire for cooking recipes
+/** gameplay/Crafting. Every method is optional; we fall back to counting the inventory. */
+interface CraftingApi extends System {
+  canCraft?(recipe: Recipe | ItemId): boolean;
+  statusOf?(recipe: Recipe): RecipeStatus;
+}
+
+const FIRE_RANGE = 4; // fallback only: matches gameplay's FIRE_RADIUS
 const CATEGORY: Record<string, string> = {
   resource: 'Resource', food: 'Food', tool: 'Tool', placeable: 'Structure', quest: 'Relic',
 };
@@ -121,9 +131,16 @@ export class InventoryUi implements System {
     this.root.classList.remove('show');
   }
 
-  update(): void {
-    // Campfire proximity changes while the panel is open (cooking recipes).
-    if (this.open) this.refreshRecipes();
+  private recipePoll = 0;
+
+  update(dt: number): void {
+    // Campfire proximity changes while the panel is open (cooking recipes); 4 Hz is plenty.
+    if (!this.open) return;
+    this.recipePoll -= dt;
+    if (this.recipePoll <= 0) {
+      this.recipePoll = 0.25;
+      this.refreshRecipes();
+    }
   }
 
   // ───────────────────────────────────────────── rendering
@@ -172,17 +189,26 @@ export class InventoryUi implements System {
 
   private recipeSig = '';
 
-  private refreshRecipes(force = false): void {
-    const fire = this.nearFire();
-    const counts: Partial<Record<ItemId, number>> = {};
-    for (const r of RECIPES) for (const k of Object.keys(r.cost) as ItemId[]) counts[k] ??= this.countOf(k);
+  /** Status for every recipe: gameplay's statusOf() when present, else our own count. */
+  private recipeStates(): RecipeStatus[] {
     const crafting = this.ctx.get<CraftingApi>('crafting');
-    const states = RECIPES.map((r) => {
-      const hasAll = (Object.entries(r.cost) as [ItemId, number][]).every(([k, n]) => (counts[k] ?? 0) >= n);
-      const ok = crafting?.canCraft ? crafting.canCraft(r) : hasAll && (!r.needsFire || fire);
-      return { hasAll, ok };
+    const fire = this.nearFire();
+    return RECIPES.map((r) => {
+      if (crafting?.statusOf) {
+        try { return crafting.statusOf(r); } catch (err) { console.warn('[inventoryUi] statusOf failed', err); }
+      }
+      const ingredients = (Object.entries(r.cost) as [ItemId, number][]).map(([item, need]) => ({ item, need, have: this.countOf(item) }));
+      const hasAll = ingredients.every((i) => i.have >= i.need);
+      const nearFire = !r.needsFire || fire;
+      const craftable = crafting?.canCraft ? crafting.canCraft(r) : hasAll && nearFire;
+      return { craftable, ingredients, needsFire: !!r.needsFire, nearFire, reason: craftable ? null : !hasAll ? 'Missing materials' : 'Needs a campfire nearby' };
     });
-    const sig = `${fire}|${JSON.stringify(counts)}|${states.map((s) => (s.ok ? 1 : 0)).join('')}`;
+  }
+
+  private refreshRecipes(force = false): void {
+    const states = this.recipeStates();
+    const fire = states.some((st) => st.needsFire && st.nearFire) || this.nearFire();
+    const sig = `${fire}|${states.map((st) => `${st.craftable ? 1 : 0}${st.nearFire ? 1 : 0}:${st.ingredients.map((i) => i.have).join(',')}`).join('|')}`;
     if (!force && sig === this.recipeSig) return;
     this.recipeSig = sig;
 
@@ -193,15 +219,15 @@ export class InventoryUi implements System {
     RECIPES.forEach((r, i) => {
       const row = this.recipeRows[i];
       const def = ITEMS[r.result];
-      const { ok } = states[i];
-      const ings = (Object.entries(r.cost) as [ItemId, number][]).map(([k, n]) => {
-        const have = counts[k] ?? 0;
-        return `<span class="ing ${have >= n ? 'has' : 'miss'}">${itemIconImg(k)}<b>${Math.min(have, 999)}/${n}</b><span>${esc(ITEMS[k].name)}</span></span>`;
-      }).join('');
-      const fireNote = r.needsFire
-        ? `<span class="needs-fire ${fire ? 'has' : 'miss'}">${glyph('flame')}${fire ? 'Campfire nearby' : 'Needs a campfire nearby'}</span>`
+      const st = states[i];
+      const ok = st.craftable;
+      const ings = st.ingredients.map(({ item, need, have }) =>
+        `<span class="ing ${have >= need ? 'has' : 'miss'}">${itemIconImg(item)}<b>${Math.min(have, 999)}/${need}</b><span>${esc(ITEMS[item].name)}</span></span>`).join('');
+      const fireNote = st.needsFire
+        ? `<span class="needs-fire ${st.nearFire ? 'has' : 'miss'}">${glyph('flame')}${st.nearFire ? 'Campfire nearby' : 'Needs a campfire nearby'}</span>`
         : '';
       row.className = `tb-recipe ${ok ? 'ok' : 'no'}`;
+      row.title = ok ? '' : st.reason ?? '';
       row.innerHTML = `
         <div class="res">${itemIconImg(r.result)}${r.count > 1 ? `<span class="cnt">×${r.count}</span>` : ''}</div>
         <div class="info">
@@ -209,7 +235,7 @@ export class InventoryUi implements System {
           <div class="ings">${ings}</div>
           ${fireNote}
         </div>
-        <button type="button" class="tb-btn small" data-craft="${r.result}" ${ok ? '' : 'disabled'} aria-label="Craft ${esc(def.name)}">${ok ? 'Craft' : glyph('lock')}</button>`;
+        <button type="button" class="tb-btn small" data-craft="${r.result}" ${ok ? '' : 'disabled'} aria-label="${ok ? 'Craft' : esc(st.reason ?? 'Locked')}: ${esc(def.name)}">${ok ? 'Craft' : glyph('lock')}</button>`;
     });
   }
 

@@ -458,3 +458,18 @@
 .tb-map-key i { width: calc(var(--s) * 10); height: calc(var(--s) * 10); display: block; }
 .tb-map-key .k-you { background: #c33f22; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); }
 .tb-map-key .k-obj { background: #e3a632; transform: rotate(45deg) scale(0.8); }
+
+/* story points and campfires on the chart */
+.tb-map-pois, .tb-map-fires { position: absolute; inset: 0; pointer-events: none; }
+.tb-map-poi, .tb-map-fire {
+  position: absolute;
+  width: calc(var(--s) * 18);
+  height: calc(var(--s) * 18);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  animation: tb-ink 0.8s var(--ease-out);
+}
+.tb-map-poi .tb-glyph, .tb-map-fire .tb-glyph { width: 100%; height: 100%; display: block; }
+.tb-map-poi { color: #3a2512; filter: drop-shadow(0 0 2px rgba(245, 234, 208, 0.95)); }
+.tb-map-poi.done { opacity: 0.45; }
+.tb-map-fire { color: #c3531f; filter: drop-shadow(0 0 3px rgba(255, 160, 60, 0.9)); }

@@ -28,6 +28,12 @@ export class Hud implements System {
   private root!: HTMLElement;
   private gauges = {} as Record<GaugeKey, Gauge>;
   private stamina!: { root: HTMLElement; arc: SVGCircleElement; last: number; hideAt: number };
+  private breath!: { root: HTMLElement; arc: SVGCircleElement; last: number };
+  private saved!: HTMLElement;
+  private savedTimer = 0;
+  private momentEl!: HTMLElement;
+  private momentTimer = 0;
+  private torchSig = '';
   private slots: HTMLElement[] = [];
   private slotSig = '';
   private selected = -1;
@@ -78,9 +84,13 @@ export class Hud implements System {
     ev.on('item:pickup', ({ item, count }) => this.pickup(item, count));
     ev.on('lore:found', ({ title, text }) => this.showLore(title, text));
     ev.on('quest:updated', () => this.refreshQuest(true));
-    ev.on('quest:completed', ({ title }) => this.toast(`Quest complete: ${title}`, 'good'));
-    ev.on('item:crafted', ({ item }) => this.toast(`Crafted ${ITEMS[item]?.name ?? item}`, 'good'));
-    ev.on('game:saved', () => this.toast('Progress saved', 'info'));
+    // Gameplay already toasts crafting and quest completion; we only animate the tracker.
+    ev.on('game:saved', () => this.flashSaved());
+    ev.on('game:loaded', () => this.onLoaded());
+    ev.on('player:oxygen', ({ low }) => toggle(this.breath.root, 'crit', low));
+    ev.on('shard:collected', ({ total }) => this.moment('shard', 'Sun Shard recovered', `${Math.min(total, 3)} of 3`, total));
+    ev.on('beacon:lit', () => this.moment('beacon', 'The Beacon burns', 'Its light climbs into the sky'));
+    ev.on('rescue:ship', () => this.moment('ship', 'A sail on the horizon', 'A ship is turning toward Kaelu'));
     ev.on('ui:modal', ({ open }) => toggle(this.root, 'modal', open));
     ev.on('player:respawn', () => this.fxDamage.getAnimations().forEach((a) => a.cancel()));
     window.addEventListener('resize', () => this.measure());
@@ -145,6 +155,9 @@ export class Hud implements System {
     const st = el('div', 'tb-stamina');
     st.innerHTML = `<svg viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="16" pathLength="100"/><circle class="val" cx="20" cy="20" r="16" pathLength="100"/></svg>${glyph('stamina')}`;
     this.stamina = { root: st, arc: st.querySelector('.val')!, last: -1, hideAt: 0 };
+    const br = el('div', 'tb-breath');
+    br.innerHTML = `<svg viewBox="0 0 40 40"><circle class="track" cx="20" cy="20" r="16" pathLength="100"/><circle class="val" cx="20" cy="20" r="16" pathLength="100"/></svg>${glyph('bubbles')}`;
+    this.breath = { root: br, arc: br.querySelector('.val')!, last: -1 };
 
     const prompt = (this.prompt = el('div', 'tb-prompt'));
     prompt.innerHTML = `
@@ -193,11 +206,13 @@ export class Hud implements System {
     this.feed = el('div', 'tb-feed');
     this.lore = el('div', 'tb-lore');
     this.fps = el('div', 'tb-fps');
+    this.saved = el('div', 'tb-saved', `${glyph('quill')}<span>Saved</span>`);
+    this.momentEl = el('div', 'tb-moment');
 
     root.append(
       this.fxWater, this.fxLow, this.fxDamage,
-      compass, topRight, this.cross, st, prompt, vitals, bottom,
-      this.toasts, this.feed, this.lore, this.fps,
+      compass, topRight, this.cross, st, br, prompt, vitals, bottom,
+      this.toasts, this.feed, this.lore, this.momentEl, this.saved, this.fps,
     );
     this.ctx.uiRoot.appendChild(root);
     this.measure();
@@ -227,6 +242,7 @@ export class Hud implements System {
     this.setGauge('hunger', s.hunger / 100);
     this.setGauge('thirst', s.thirst / 100);
     this.updateStamina(s.stamina / (s.maxStamina || 100));
+    this.updateBreath(s.oxygen / (s.maxOxygen || 100), state.player.underwater);
 
     const hp = s.health / (s.maxHealth || 100);
     const low = state.player.alive && hp < 0.3;
@@ -250,6 +266,15 @@ export class Hud implements System {
       this.itemNameTimer -= dt;
       if (this.itemNameTimer <= 0) this.itemName.classList.remove('show');
     }
+    if (this.savedTimer > 0) {
+      this.savedTimer -= dt;
+      if (this.savedTimer <= 0) this.saved.classList.remove('show');
+    }
+    if (this.momentTimer > 0) {
+      this.momentTimer -= dt;
+      if (this.momentTimer <= 0) this.momentEl.classList.remove('show');
+    }
+    this.updateTorch();
     if (this.loreTimer > 0) {
       this.loreTimer -= dt;
       if (this.loreTimer <= 0) this.lore.classList.remove('show');
@@ -284,6 +309,27 @@ export class Hud implements System {
     st.last = q;
     st.arc.style.strokeDasharray = `${(q * 100).toFixed(2)} 100`;
     toggle(st.root, 'crit', q < 0.2);
+  }
+
+  /** Breath ring (left of the crosshair): shown underwater or while refilling; pulses when low. */
+  private updateBreath(v: number, under: boolean): void {
+    const b = this.breath;
+    const q = Number.isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 200) / 200 : 1;
+    toggle(b.root, 'show', under || q < 0.995);
+    if (q === b.last) return;
+    b.last = q;
+    b.arc.style.strokeDasharray = `${(q * 100).toFixed(2)} 100`;
+    if (q >= 0.3) toggle(b.root, 'crit', false);
+    else toggle(b.root, 'crit', true);
+  }
+
+  /** Lit torch: the torch slot glows like an ember. */
+  private updateTorch(): void {
+    const { player, inventory } = this.ctx.state;
+    const sig = player.torchLit ? String(inventory.slots.findIndex((x, i) => i < 6 && x?.item === 'torch')) : '';
+    if (sig === this.torchSig) return;
+    this.torchSig = sig;
+    this.slots.forEach((slot, i) => toggle(slot, 'lit', sig !== '' && String(i) === sig));
   }
 
   private updateCompass(): void {
@@ -463,6 +509,44 @@ export class Hud implements System {
     void this.lore.offsetWidth;
     this.lore.classList.add('show');
     this.loreTimer = Math.min(14, 6 + text.length / 30);
+  }
+
+  private flashSaved(): void {
+    this.saved.classList.remove('show');
+    void this.saved.offsetWidth;
+    this.saved.classList.add('show');
+    this.savedTimer = 2.4;
+  }
+
+  /** Story beats (shards, beacon, ship): a gilded banner under the compass. */
+  private moment(kind: 'shard' | 'beacon' | 'ship', title: string, sub: string, shards = 0): void {
+    let pips = '';
+    if (kind === 'shard') for (let i = 0; i < 3; i++) pips += `<i class="${i < shards ? 'on' : ''}">${glyph('shard')}</i>`;
+    const icon = kind === 'shard' ? 'shard' : kind === 'beacon' ? 'flame' : 'sail';
+    this.momentEl.className = `tb-moment ${kind}`;
+    this.momentEl.innerHTML = `
+      <div class="tb-moment-icon">${glyph(icon)}</div>
+      <h3>${esc(title)}</h3>
+      <div class="tb-moment-rule"><i></i>${glyph('diamond')}<i></i></div>
+      <p>${esc(sub)}</p>
+      ${pips ? `<div class="tb-moment-pips">${pips}</div>` : ''}`;
+    void this.momentEl.offsetWidth;
+    this.momentEl.classList.add('show');
+    this.momentTimer = kind === 'shard' ? 4.5 : 6;
+  }
+
+  /** New game or loaded save: drop transient messages and redraw from the fresh state. */
+  private onLoaded(): void {
+    this.feed.innerHTML = '';
+    this.feedRows.clear();
+    this.lore.classList.remove('show');
+    this.loreTimer = 0;
+    this.momentEl.classList.remove('show');
+    this.momentTimer = 0;
+    this.fxDamage.getAnimations().forEach((a) => a.cancel());
+    this.torchSig = '-';
+    this.refreshHotbar(true);
+    this.refreshQuest(false);
   }
 
   private flashDamage(amount: number): void {

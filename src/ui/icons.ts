@@ -36,6 +36,10 @@ const G: Record<string, string> = {
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  bubbles: '<circle cx="9" cy="15" r="4.2"/><circle cx="16.5" cy="8.5" r="2.8"/><circle cx="17" cy="17" r="1.8"/><path d="M7.2 13.6a2 2 0 0 1 1.7-1" opacity=".7"/>',
+  quill: '<path d="M20 3.5C13 4 8 9 6.5 16.5L5 20.5"/><path d="M20 3.5c-1 5-4.5 9.5-11 11.5"/><path d="M9.5 11.5h4.5M11.5 8.5h4"/>',
+  sail: '<path d="M12 3v14"/><path d="M12 4.5c3.8 2.4 6 6.2 6.2 10.5H12"/><path d="M11 6.5C8.5 9 7.2 12 7 15h4"/><path d="M3.5 18h17l-2.2 2.8H5.7z"/>',
+  crate: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/>',
   skull: '<path d="M12 3a7.5 7.5 0 0 0-7.5 7.5c0 2.6 1.3 4.4 3 5.4V19a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-3.1c1.7-1 3-2.8 3-5.4A7.5 7.5 0 0 0 12 3z"/><circle cx="9" cy="11" r="1.6"/><circle cx="15" cy="11" r="1.6"/><path d="M10.5 20v-2.5M13.5 20v-2.5"/>',
 };
 

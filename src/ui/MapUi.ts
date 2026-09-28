@@ -23,6 +23,21 @@ const LANDMARKS: Record<string, { name: string; radius: number; note: string; le
   lighthouse: { name: 'Lighthouse Rock', radius: 60, note: 'Out past the reef.' },
 };
 
+/** gameplay/Quests: story object positions (crate, tablets, shards, beacon socket). */
+interface QuestsApi extends System {
+  pointsOfInterest?(): Record<string, { x: number; y: number; z: number }>;
+}
+
+const POI_RADIUS = 40; // metres to chart a story point
+
+function poiInfo(id: string): { name: string; icon: string } {
+  if (id === 'crate') return { name: 'Supply Crate', icon: 'crate' };
+  if (id.startsWith('tablet_')) return { name: 'Carved Tablet', icon: 'scroll' };
+  if (id.startsWith('shard_')) return { name: 'Sun Shard', icon: 'shard' };
+  if (id === 'beaconSocket') return { name: 'Beacon of Kaelu', icon: 'flame' };
+  return { name: id, icon: 'diamond' };
+}
+
 /** Parchment map (M): baked once from the heightfield, with discovered landmarks and the player. */
 export class MapUi implements System {
   readonly name = 'mapUi';
@@ -33,6 +48,12 @@ export class MapUi implements System {
   private markers = new Map<string, HTMLElement>();
   private legend!: HTMLElement;
   private discovered = new Set<string>(['spawn']);
+  /** Charted story points, with the position they were seen at. */
+  private pois = new Map<string, { x: number; z: number }>();
+  private collected = new Set<string>();
+  private poiLayer!: HTMLElement;
+  private fireLayer!: HTMLElement;
+  private fireSig = '';
   private pollT = 0;
   private open = false;
 
@@ -75,7 +96,22 @@ export class MapUi implements System {
     }
     this.wp = el('div', 'tb-map-wp', glyph('diamond'));
     this.player = el('div', 'tb-map-player', '<svg viewBox="0 0 24 24"><path d="M12 2 19 21 12 16.5 5 21z"/></svg>');
+    this.poiLayer = el('div', 'tb-map-pois');
+    this.fireLayer = el('div', 'tb-map-fires');
+    layer.prepend(this.fireLayer, this.poiLayer);
     layer.append(this.wp, this.player);
+
+    ctx.events.on('game:loaded', ({ fresh }) => {
+      if (!fresh) return;
+      this.discovered = new Set(['spawn']);
+      this.pois.clear();
+      this.collected.clear();
+      if (this.open) this.refresh();
+    });
+    ctx.events.on('shard:collected', ({ id }) => {
+      this.collected.add(`shard_${id}`);
+      if (this.open) this.refresh();
+    });
 
     getModals(ctx).register({
       id: 'map', kind: 'panel', action: 'map',
@@ -104,11 +140,53 @@ export class MapUi implements System {
           if (this.open) this.refresh();
         }
       }
+      this.chartPois(p.x, p.z);
     }
     if (this.open) this.updateLive();
   }
 
+  private chartPois(px: number, pz: number): void {
+    let points: Record<string, { x: number; y: number; z: number }> | undefined;
+    try { points = this.ctx.get<QuestsApi>('quests')?.pointsOfInterest?.(); } catch { points = undefined; }
+    if (!points) return;
+    let added = false;
+    for (const [id, pt] of Object.entries(points)) {
+      if (this.pois.has(id) || !pt) continue;
+      if (Math.hypot(pt.x - px, pt.z - pz) < POI_RADIUS) {
+        this.pois.set(id, { x: pt.x, z: pt.z });
+        added = true;
+      }
+    }
+    if (added && this.open) this.refresh();
+  }
+
+  private renderPois(): void {
+    this.poiLayer.innerHTML = '';
+    for (const [id, pt] of this.pois) {
+      const info = poiInfo(id);
+      const m = el('div', `tb-map-poi ${this.collected.has(id) ? 'done' : ''}`, glyph(info.icon));
+      m.title = this.collected.has(id) ? `${info.name} (recovered)` : info.name;
+      this.place(m, pt.x, pt.z);
+      this.poiLayer.appendChild(m);
+    }
+  }
+
+  private renderFires(): void {
+    const fires = this.ctx.state.campfires;
+    const sig = fires.map((f) => `${f.x.toFixed(0)},${f.z.toFixed(0)}`).join(';');
+    if (sig === this.fireSig) return;
+    this.fireSig = sig;
+    this.fireLayer.innerHTML = '';
+    for (const f of fires) {
+      const m = el('div', 'tb-map-fire', glyph('flame'));
+      m.title = 'Your campfire';
+      this.place(m, f.x, f.z);
+      this.fireLayer.appendChild(m);
+    }
+  }
+
   private updateLive(): void {
+    this.renderFires();
     const { state } = this.ctx;
     const p = state.player.position;
     this.place(this.player, p.x, p.z);
@@ -121,6 +199,7 @@ export class MapUi implements System {
 
   private refresh(): void {
     for (const [id, m] of this.markers) toggle(m, 'show', this.discovered.has(id));
+    this.renderPois();
     const total = Object.keys(LANDMARKS).length;
     this.root.querySelector('.tb-map-count')!.textContent = `${this.discovered.size} of ${total} places charted`;
     this.legend.innerHTML = Object.entries(LANDMARKS).map(([id, def]) => this.discovered.has(id)
@@ -299,11 +378,21 @@ export class MapUi implements System {
   }
 
   save(): unknown {
-    return { discovered: [...this.discovered] };
+    return {
+      discovered: [...this.discovered],
+      pois: Object.fromEntries(this.pois),
+      collected: [...this.collected],
+    };
   }
 
   load(data: unknown): void {
-    const d = data as { discovered?: string[] } | null;
+    const d = data as { discovered?: string[]; pois?: Record<string, { x: number; z: number }>; collected?: string[] } | null;
     this.discovered = new Set(['spawn', ...(Array.isArray(d?.discovered) ? d!.discovered : [])]);
+    this.pois.clear();
+    if (d?.pois && typeof d.pois === 'object') {
+      for (const [id, p] of Object.entries(d.pois)) if (p && Number.isFinite(p.x) && Number.isFinite(p.z)) this.pois.set(id, { x: p.x, z: p.z });
+    }
+    this.collected = new Set(Array.isArray(d?.collected) ? d!.collected : []);
+    if (this.open) this.refresh();
   }
 }

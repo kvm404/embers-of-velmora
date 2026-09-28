@@ -61,6 +61,14 @@ export class Journal implements System {
       if (getModals(ctx).isOpen('journal')) this.render();
     });
 
+    ev.on('game:loaded', ({ fresh }) => {
+      if (!fresh) return;
+      this.lore = [];
+      this.done = [];
+      this.unread = 0;
+      if (getModals(ctx).isOpen('journal')) this.render();
+    });
+
     getModals(ctx).register({
       id: 'journal', kind: 'panel', action: 'journal',
       show: () => { this.render(); root.classList.add('show'); },

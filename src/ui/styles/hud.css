@@ -316,6 +316,28 @@ kbd {
 .tb-stamina.crit .val { stroke: var(--coral); }
 .tb-stamina.crit { animation: tb-pulse 0.7s ease-in-out infinite; }
 
+/* Breath ring mirrors the stamina ring on the left of the crosshair. */
+.tb-breath {
+  position: absolute;
+  left: calc(50% - var(--s) * 74);
+  top: calc(50% - var(--s) * 20);
+  width: calc(var(--s) * 40);
+  height: calc(var(--s) * 40);
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 0.35s ease, transform 0.35s var(--ease-out);
+  color: #d9f4f7;
+}
+.tb-breath.show { opacity: 0.95; transform: none; }
+.tb-breath svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.tb-breath circle { fill: none; stroke-width: 3.5; }
+.tb-breath .track { stroke: rgba(0, 0, 0, 0.4); }
+.tb-breath .val { stroke: #8fe3f0; stroke-linecap: round; stroke-dasharray: 100 100; transition: stroke 0.3s, stroke-dasharray 0.25s linear; filter: drop-shadow(0 0 3px rgba(120, 220, 240, 0.7)); }
+.tb-breath .tb-glyph { position: absolute; left: 29%; top: 29%; width: 42%; height: 42%; filter: drop-shadow(0 1px 2px #000); }
+.tb-breath.crit .val { stroke: var(--coral); }
+.tb-breath.crit { animation: tb-pulse 0.6s ease-in-out infinite; }
+#ui > .tb-hud.modal .tb-breath { opacity: 0 !important; }
+
 .tb-prompt {
   position: absolute;
   left: 50%;
@@ -517,6 +539,18 @@ kbd {
 }
 .tb-slot.sel .key { color: var(--gold-hi); }
 .tb-slot.empty .icon { opacity: 0; }
+/* Lit torch: an ember glow breathing under the icon. */
+.tb-slot.lit::after {
+  content: '';
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 150, 60, 0.55), transparent 70%);
+  animation: tb-ember 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.tb-slot.lit { box-shadow: inset 0 0 0 1px rgba(255, 140, 60, 0.7), 0 0 calc(var(--s) * 14) rgba(255, 120, 40, 0.45); }
+@keyframes tb-ember { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.04); } }
 
 /* ── toasts, pickups, lore ── */
 .tb-toasts {
@@ -646,7 +680,79 @@ kbd {
 }
 .tb-fps.show { display: block; }
 
+/* ── autosave indicator ── */
+.tb-saved {
+  position: absolute;
+  right: calc(var(--s) * 30);
+  bottom: calc(var(--s) * 10);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--s) * 6);
+  font: 600 max(9px, calc(var(--s) * 11)) / 1 var(--font-ui);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-hi);
+  text-shadow: var(--shadow-text);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.5s ease, transform 0.5s var(--ease-out);
+}
+.tb-saved .tb-glyph { width: calc(var(--s) * 14); height: calc(var(--s) * 14); filter: drop-shadow(0 1px 2px #000); }
+.tb-saved.show { opacity: 0.9; transform: none; }
+.tb-saved.show .tb-glyph { animation: tb-quill 0.9s var(--ease-out); }
+@keyframes tb-quill { 0% { transform: rotate(-18deg) translateX(-3px); } 60% { transform: rotate(6deg); } 100% { transform: none; } }
+
+/* ── story moments (shards, beacon, ship) ── */
+.tb-moment {
+  position: absolute;
+  left: 50%;
+  top: 15%;
+  min-width: calc(var(--s) * 360);
+  padding: calc(var(--s) * 18) calc(var(--s) * 40) calc(var(--s) * 20);
+  text-align: center;
+  transform: translate(-50%, calc(var(--s) * -10)) scale(0.97);
+  opacity: 0;
+  visibility: hidden;
+  background:
+    radial-gradient(ellipse 60% 90% at 50% 0%, rgba(246, 213, 138, 0.18), transparent 70%),
+    linear-gradient(180deg, rgba(10, 20, 24, 0.84), rgba(6, 13, 16, 0.9));
+  box-shadow: inset 0 0 0 1px var(--hairline), 0 calc(var(--s) * 14) calc(var(--s) * 40) rgba(0, 0, 0, 0.45);
+  border-radius: calc(var(--s) * 4);
+  transition: opacity 0.7s ease, transform 0.9s var(--ease-out), visibility 0s 0.9s;
+}
+.tb-moment.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.6s ease, transform 0.9s var(--ease-out); }
+.tb-moment-icon {
+  width: calc(var(--s) * 34);
+  height: calc(var(--s) * 34);
+  margin: 0 auto calc(var(--s) * 8);
+  color: var(--gold-hi);
+  filter: drop-shadow(0 0 10px rgba(255, 200, 90, 0.9));
+}
+.tb-moment-icon .tb-glyph { width: 100%; height: 100%; }
+.tb-moment.show .tb-moment-icon { animation: tb-moment-pop 1.2s var(--ease-out) both; }
+@keyframes tb-moment-pop { 0% { transform: scale(0.4); opacity: 0; } 50% { transform: scale(1.18); opacity: 1; } 100% { transform: none; } }
+.tb-moment h3 {
+  margin: 0;
+  font: 700 calc(var(--s) * 28) / 1.1 var(--font-display);
+  letter-spacing: 0.08em;
+  background: linear-gradient(180deg, #fff3cf, var(--gold) 70%, var(--gold-deep));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.tb-moment-rule { display: flex; align-items: center; gap: calc(var(--s) * 8); margin: calc(var(--s) * 10) auto; width: 70%; color: var(--gold); }
+.tb-moment-rule i { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--hairline)); }
+.tb-moment-rule i:last-child { transform: scaleX(-1); }
+.tb-moment-rule .tb-glyph { width: calc(var(--s) * 9); height: calc(var(--s) * 9); }
+.tb-moment p { margin: 0; font: 500 calc(var(--s) * 14) / 1.4 var(--font-ui); color: var(--ink-dim); letter-spacing: 0.04em; }
+.tb-moment-pips { display: flex; justify-content: center; gap: calc(var(--s) * 10); margin-top: calc(var(--s) * 12); }
+.tb-moment-pips i { width: calc(var(--s) * 20); height: calc(var(--s) * 20); color: rgba(242, 230, 201, 0.3); }
+.tb-moment-pips i.on { color: var(--gold-hi); filter: drop-shadow(0 0 6px rgba(255, 200, 90, 0.9)); }
+.tb-moment-pips .tb-glyph { width: 100%; height: 100%; }
+.tb-moment.beacon .tb-moment-icon { color: #ffb070; }
+.tb-moment.ship .tb-moment-icon { color: #d8eef2; filter: drop-shadow(0 0 10px rgba(170, 220, 240, 0.8)); }
+
 @media (prefers-reduced-motion: reduce) {
-  .tb-gauge.crit, .tb-stamina.crit, .tb-fx-low.on, .tb-fx-water::before { animation: none; }
+  .tb-gauge.crit, .tb-stamina.crit, .tb-breath.crit, .tb-fx-low.on, .tb-fx-water::before, .tb-slot.lit::after { animation: none; }
   .tb-quest.updated { animation: none; }
 }
