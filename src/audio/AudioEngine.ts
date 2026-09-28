@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import type { THREEVec } from '../core/Events';
-import { Vox, makeReverb } from './dsp';
+import { Vox, makeWideReverb } from './dsp';
 import { makePanner, setPannerPos } from './beds';
 
 export type BusName = 'sfx' | 'amb' | 'music' | 'ui';
@@ -42,11 +42,12 @@ const TRIM = { sfx: 0.9, amb: 0.75, music: 0.55, ui: 0.8 };
 /**
  * Owns the AudioContext and the mix:
  *
- *   sfx ─┐                         ┌─ world reverb ─┐
- *   amb ─┴─ world ─ muffle(LPF) ───┴────────────────┴─┐
- *   music ─────────────── (+ hall reverb) ────────────┼─ master ─ glue comp ─ limiter ─ out
- *   underwater bed (bypasses muffle) ─────────────────┤
- *   ui (never muffled or paused-ducked) ──────────────┘
+ *   sfx ─┬─ world ─ muffle(LPF) ─ pause duck ──────────┐
+ *   amb ─┘   └ sends ─ send muffle ─┐                   │
+ *   music ───┬─ hall send ──────────┴─ space (conv) ────┼─ master ─ glue comp ─ limiter ─ out
+ *            └──────────────────────────────────────────┤
+ *   direct: underwater bed (bypasses muffle) ───────────┤
+ *   ui (never muffled) ─────────────────────────────────┘
  *
  * The context is created (or resumed) on the first user gesture or
  * 'game:start'. Other audio systems register `onReady` callbacks.
@@ -57,11 +58,16 @@ export class AudioEngine implements System {
   private ctx!: GameContext;
 
   master!: GainNode;
+  /** Final post-limiter output (tap it with an AnalyserNode for metering/tests). */
+  output!: GainNode;
   buses!: Record<BusName, GainNode>;
   /** Bypasses the underwater muffle (for sounds heard *as* underwater). */
   direct!: GainNode;
-  worldReverb!: ConvolverNode;
-  hallReverb!: ConvolverNode;
+  /** Reverb send for world sounds (muffled underwater before it reaches the room). */
+  worldReverb!: GainNode;
+  /** Reverb send for music (the same convolver, a larger share of it). */
+  hallReverb!: GainNode;
+  private sendMuffle!: BiquadFilterNode;
   private world!: GainNode;
   private muffle!: BiquadFilterNode;
   private muffleBoost!: BiquadFilterNode;
@@ -148,7 +154,7 @@ export class AudioEngine implements System {
     limiter.ratio.value = 20;
     limiter.attack.value = 0.001;
     limiter.release.value = 0.1;
-    const out = g(0.95);
+    const out = (this.output = g(0.95));
     this.master.connect(glue).connect(limiter).connect(out).connect(ac.destination);
 
     this.world = g(1);
@@ -163,13 +169,21 @@ export class AudioEngine implements System {
     this.muffleBoost.gain.value = 0;
     this.world.connect(this.muffle).connect(this.muffleBoost).connect(this.pauseDuck).connect(this.master);
 
+    // One shared convolution "space" (convolvers are the most expensive node
+    // here, so there is exactly one). World sends pass through their own
+    // muffle so the room also goes dull underwater; music sends go straight in.
     const hq = this.ctx.quality.level !== 'low';
-    this.worldReverb = makeReverb(ac, { seconds: hq ? 1.8 : 1.2, predelay: 0.015, brightStart: 7000, brightEnd: 900, early: 10 });
-    this.hallReverb = makeReverb(ac, { seconds: hq ? 4.2 : 2.8, predelay: 0.03, brightStart: 8000, brightEnd: 1500, early: 6 });
-    const wr = g(0.9);
-    this.worldReverb.connect(wr).connect(this.world);
-    const hr = g(0.8);
-    this.hallReverb.connect(hr).connect(this.master);
+    const space = makeWideReverb(ac, hq
+      ? { seconds: 2.4, predelay: 0.02, brightStart: 7500, brightEnd: 1100, early: 10 }
+      : { seconds: 1.5, predelay: 0.02, brightStart: 7000, brightEnd: 1000, early: 8 });
+    space.output.connect(g(0.9)).connect(this.master);
+    this.sendMuffle = ac.createBiquadFilter();
+    this.sendMuffle.type = 'lowpass';
+    this.sendMuffle.frequency.value = 20000;
+    this.worldReverb = g(1);
+    this.worldReverb.connect(this.sendMuffle).connect(space.input);
+    this.hallReverb = g(1.3);
+    this.hallReverb.connect(space.input);
 
     const sfx = g(1);
     const amb = g(1);
@@ -289,6 +303,7 @@ export class AudioEngine implements System {
     const now = this.ac.currentTime;
     const f = amount >= 1 ? 480 : amount > 0 ? 1200 : 20000;
     this.muffle.frequency.setTargetAtTime(f, now, amount > 0 ? 0.06 : 0.15);
+    this.sendMuffle.frequency.setTargetAtTime(f, now, amount > 0 ? 0.06 : 0.15);
     this.muffleBoost.gain.setTargetAtTime(amount > 0 ? 5 : 0, now, 0.1);
   }
 

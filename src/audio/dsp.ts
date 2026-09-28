@@ -265,6 +265,8 @@ export interface IrOptions {
   brightEnd?: number;
   /** Number of discrete early reflections. */
   early?: number;
+  /** Mono IR on a mono-input convolver: half the cost of stereo. */
+  mono?: boolean;
 }
 
 /**
@@ -276,10 +278,11 @@ export function makeImpulse(ac: BaseAudioContext, o: IrOptions): AudioBuffer {
   const sr = ac.sampleRate;
   const pre = Math.floor((o.predelay ?? 0.012) * sr);
   const len = pre + Math.floor(o.seconds * sr);
-  const buf = ac.createBuffer(2, len, sr);
+  const channels = o.mono ? 1 : 2;
+  const buf = ac.createBuffer(channels, len, sr);
   const f0 = o.brightStart ?? 9000;
   const f1 = o.brightEnd ?? 1200;
-  for (let c = 0; c < 2; c++) {
+  for (let c = 0; c < channels; c++) {
     const d = buf.getChannelData(c);
     let y = 0;
     const tailLen = len - pre;
@@ -302,9 +305,30 @@ export function makeImpulse(ac: BaseAudioContext, o: IrOptions): AudioBuffer {
   return buf;
 }
 
+/**
+ * A mono convolver whose tail is spread to stereo by delaying the right
+ * channel a few milliseconds. A diffuse tail is uncorrelated with itself at
+ * that lag, so it sounds wide at half the cost of a stereo IR.
+ * Returns { input, output }.
+ */
+export function makeWideReverb(ac: BaseAudioContext, o: IrOptions): { input: AudioNode; output: AudioNode } {
+  const conv = makeReverb(ac, { ...o, mono: true });
+  const split = ac.createChannelMerger(2);
+  const delay = ac.createDelay(0.05);
+  delay.delayTime.value = 0.0113;
+  conv.connect(split, 0, 0);
+  conv.connect(delay);
+  delay.connect(split, 0, 1);
+  return { input: conv, output: split };
+}
+
 export function makeReverb(ac: BaseAudioContext, o: IrOptions): ConvolverNode {
   const conv = ac.createConvolver();
   conv.normalize = true;
+  if (o.mono) {
+    conv.channelCount = 1;
+    conv.channelCountMode = 'explicit';
+  }
   conv.buffer = makeImpulse(ac, o);
   return conv;
 }
