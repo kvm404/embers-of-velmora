@@ -12,11 +12,39 @@ import { commitSettings, loadSettings } from './settings';
 /** Optional API implemented by gameplay's save system. Every call is guarded. */
 interface SaveApi extends System {
   hasSave?(): boolean;
-  continueGame?(): void | Promise<void>;
+  /** Timestamp (ms) of the stored save. */
+  savedAt?(): number | null;
+  /** Loads the save; false when it is missing or corrupt (gameplay then resets to a fresh run). */
+  continueGame?(): boolean | void | Promise<boolean | void>;
   newGame?(): void | Promise<void>;
+  saveNow?(): boolean | void;
+  /** Older name for saveNow (kept so either implementation works). */
   saveGame?(): void | Promise<void>;
-  /** Optional: day number stored in the save, shown under "Continue". */
+  /** Optional: day stored in the save. Falls back to reading the save file. */
   savedDay?(): number | undefined;
+}
+
+const SAVE_KEY = 'tidebound.save.v1';
+
+/** Day recorded in the save file, read defensively (format owned by gameplay/Save). */
+function readSavedDay(): number | undefined {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    const day = raw ? (JSON.parse(raw) as { data?: { save?: { time?: { day?: unknown } } } })?.data?.save?.time?.day : undefined;
+    return typeof day === 'number' && Number.isFinite(day) ? Math.max(1, Math.floor(day)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function timeAgo(ms: number): string {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'yesterday' : `${d} days ago`;
 }
 
 /** Optional API on gameplay's survival system for the death screen button. */
@@ -42,7 +70,9 @@ const DEATH_LINES: Record<string, string> = {
   hunger: 'Hunger hollowed you out.',
   dehydration: 'The heat drank you dry.',
   thirst: 'The heat drank you dry.',
-  drowning: 'The sea kept what it took.',
+  drown: 'The sea kept what it took.',
+  exhaustion: 'The current was stronger than you were.',
+  food: 'Something you ate disagreed with you.',
   fall: 'The rocks were further down than they looked.',
   boar: 'A boar defended its ground.',
   stalker: 'Something with bright eyes found you in the dark.',
@@ -208,11 +238,17 @@ export class Menus implements System {
   private syncContinue(): void {
     let hasSave = false;
     let day: number | undefined;
+    let at: number | null | undefined;
     try {
-      hasSave = !!this.saveApi?.hasSave?.();
-      day = hasSave ? this.saveApi?.savedDay?.() : undefined;
+      const api = this.saveApi;
+      hasSave = !!api?.hasSave?.();
+      if (hasSave) {
+        day = api?.savedDay?.() ?? readSavedDay();
+        at = api?.savedAt?.();
+      }
     } catch (err) { console.warn('[menus] save query failed', err); }
-    const sub = hasSave ? (day ? `Day ${day}` : 'Resume your voyage') : 'No voyage saved';
+    const parts = [day ? `Day ${day}` : '', at ? timeAgo(at) : ''].filter(Boolean);
+    const sub = hasSave ? (parts.length ? parts.join(' · ') : 'Resume your voyage') : 'No voyage saved';
     if (this.continueBtn.disabled === !hasSave && this.continueBtn.dataset.sub === sub) return;
     const wasDisabled = this.continueBtn.disabled;
     this.continueBtn.disabled = !hasSave;
@@ -239,7 +275,15 @@ export class Menus implements System {
   private async continueGame(): Promise<void> {
     if (this.continueBtn.disabled) return;
     this.ctx.input.lock();
-    try { await this.saveApi?.continueGame?.(); } catch (err) { console.error('[menus] continueGame failed', err); }
+    let ok: boolean | void = true;
+    try { ok = await this.saveApi?.continueGame?.(); } catch (err) { console.error('[menus] continueGame failed', err); ok = false; }
+    if (ok === false) {
+      // Gameplay resets to a fresh run when the save can't be read; start it properly.
+      this.stats = freshStats();
+      this.begin(true);
+      this.ctx.events.emit('toast', { text: 'That voyage could not be recovered. A new one begins.', kind: 'warn' });
+      return;
+    }
     this.begin(false);
   }
 
@@ -329,7 +373,11 @@ export class Menus implements System {
   }
 
   private async saveAndQuit(): Promise<void> {
-    try { await this.saveApi?.saveGame?.(); } catch (err) { console.error('[menus] save failed', err); }
+    const api = this.saveApi;
+    try {
+      if (api?.saveNow) api.saveNow();
+      else await api?.saveGame?.();
+    } catch (err) { console.error('[menus] save failed', err); }
     this.modals.open('title');
   }
 
@@ -513,6 +561,7 @@ export class Menus implements System {
         <h2>The island claims you…</h2>
         <p class="tb-death-fornow">for now.</p>
         <p class="tb-death-cause"></p>
+        <div class="tb-death-wake"><i></i></div>
         <button type="button" class="tb-btn" data-act="respawn">Rise again</button>
       </div>`;
     d.querySelector('[data-act="respawn"]')!.addEventListener('click', () => this.respawn());
@@ -525,19 +574,16 @@ export class Menus implements System {
     const line = Object.entries(DEATH_LINES).find(([k]) => cause.includes(k))?.[1] ?? (cause ? `Cause: ${this.deathCause}` : '');
     this.death.querySelector('.tb-eyebrow')!.textContent = `Day ${state.time.day}`;
     this.death.querySelector('.tb-death-cause')!.textContent = line;
-    const survival = this.ctx.get<SurvivalApi>('survival');
-    // If survival exists without respawn(), it respawns on its own and we wait for 'player:respawn'.
-    const btn = this.death.querySelector<HTMLElement>('[data-act="respawn"]')!;
-    btn.hidden = !!survival && !survival.respawn;
+    // Gameplay's Survival respawns on its own (with its own fade), so we only narrate and wait for
+    // 'player:respawn'. The button exists only as a dev fallback when no survival system is registered.
+    const auto = !!this.ctx.get<SurvivalApi>('survival');
+    this.death.querySelector<HTMLElement>('[data-act="respawn"]')!.hidden = auto;
+    this.death.querySelector<HTMLElement>('.tb-death-wake')!.hidden = !auto;
     this.death.classList.add('show');
   }
 
   private respawn(): void {
-    const survival = this.ctx.get<SurvivalApi>('survival');
-    if (survival?.respawn) {
-      survival.respawn();
-      return;
-    }
+    if (this.ctx.get<SurvivalApi>('survival')) return; // Survival handles it.
     // Dev fallback (no gameplay branch merged): revive at the spawn beach.
     const { state, events, world } = this.ctx;
     state.player.alive = true;

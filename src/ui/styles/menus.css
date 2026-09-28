@@ -506,9 +506,9 @@
   justify-content: center;
   text-align: center;
   background: radial-gradient(ellipse 70% 60% at 50% 50%, rgba(50, 8, 2, 0.55), rgba(2, 0, 0, 0.94) 80%);
-  transition: opacity 2.2s ease, visibility 0s 2.2s;
+  transition: opacity 1.2s ease, visibility 0s 1.2s;
 }
-#ui > .tb-death.show { transition: opacity 2.2s ease; }
+#ui > .tb-death.show { transition: opacity 0.9s ease; }
 .tb-death-inner { display: flex; flex-direction: column; align-items: center; }
 .tb-death h2 {
   margin: calc(var(--s) * 18) 0 0;
@@ -530,11 +530,23 @@
   font: 400 calc(var(--s) * 15) / 1.4 var(--font-ui);
   color: var(--ink-dim);
 }
-.tb-death.show .tb-eyebrow { animation: tb-fade-up 1.4s 0.8s var(--ease-out) both; }
-.tb-death.show h2 { animation: tb-fade-up 2.4s 1s var(--ease-out) both; }
-.tb-death.show .tb-death-fornow { animation: tb-fade-up 1.8s 2.6s var(--ease-out) both; }
-.tb-death.show .tb-death-cause { animation: tb-fade-up 1.4s 3.2s var(--ease-out) both; }
-.tb-death.show .tb-btn { animation: tb-fade-up 1.2s 3.8s var(--ease-out) both; }
+/* Survival respawns 3.2 s after death, so the whole beat lands inside that window. */
+.tb-death.show .tb-eyebrow { animation: tb-fade-up 0.9s 0.15s var(--ease-out) both; }
+.tb-death.show h2 { animation: tb-fade-up 1.4s 0.3s var(--ease-out) both; }
+.tb-death.show .tb-death-fornow { animation: tb-fade-up 1s 1.05s var(--ease-out) both; }
+.tb-death.show .tb-death-cause { animation: tb-fade-up 0.9s 1.5s var(--ease-out) both; }
+.tb-death.show .tb-btn { animation: tb-fade-up 1s 1.9s var(--ease-out) both; }
+.tb-death-wake {
+  width: calc(var(--s) * 180);
+  height: 1px;
+  background: rgba(242, 230, 201, 0.14);
+  overflow: hidden;
+}
+.tb-death-wake[hidden] { display: none; }
+.tb-death-wake i { display: block; height: 100%; background: linear-gradient(90deg, transparent, var(--ember), var(--gold-hi)); transform-origin: left; transform: scaleX(0); }
+.tb-death.show .tb-death-wake { animation: tb-fade-up 0.6s 1.5s var(--ease-out) both; }
+.tb-death.show .tb-death-wake i { animation: tb-wake 1.7s 1.5s linear both; }
+@keyframes tb-wake { to { transform: scaleX(1); } }
 
 /* ───────────────────────────── win ───────────────────────────── */
 
