@@ -78,6 +78,7 @@ export class Fish implements Species {
   private spawnTimer = 0;
   private frame = 0;
   private readonly color = new THREE.Color();
+  private swingScare = 0;
 
   constructor(private readonly env: CreatureEnv) {
     const nSchools = Math.max(3, Math.round(6 * env.density));
@@ -115,7 +116,8 @@ export class Fish implements Species {
       }
     }
     // A swing or a splash nearby sends every school in range darting away.
-    env.ctx.events.on('player:swing', () => this.scareAt(env.ctx.state.player.position, 6));
+    // The scare lands just after the swing's impact, so a well-aimed spear still connects.
+    env.ctx.events.on('player:swing', () => { this.swingScare = 0.45; });
     env.ctx.events.on('player:enterWater', ({ position }) => this.scareAt(position, 9));
   }
 
@@ -197,6 +199,7 @@ export class Fish implements Species {
       f.pos.set(x + (Math.random() - 0.5) * 2, s.goal.y + (Math.random() - 0.5) * 0.4, z + (Math.random() - 0.5) * 2);
       f.vel.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(0.6);
       f.scale = size * (0.85 + Math.random() * 0.3);
+      f.targetPos.x = f.pos.x; f.targetPos.y = f.pos.y; f.targetPos.z = f.pos.z;
       this.color.copy(tint).multiplyScalar(0.9 + Math.random() * 0.2);
       this.batch.setColor(f.id, this.color);
     }
@@ -244,6 +247,10 @@ export class Fish implements Species {
     this.frame++;
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) { this.spawnTimer = 1; this.populate(); }
+    if (this.swingScare > 0) {
+      this.swingScare -= dt;
+      if (this.swingScare <= 0) this.scareAt(state.player.position, 6);
+    }
     const p = state.player.position;
     for (let si = 0; si < this.schools.length; si++) {
       const s = this.schools[si];
@@ -385,6 +392,7 @@ export class Fish implements Species {
       f.vel.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(0.8);
       f.scale = 1.2;
       if (this.column(x, z, this.col)) f.pos.set(x, Math.min(this.col.hi, this.col.lo + 0.5), z);
+      f.targetPos.x = f.pos.x; f.targetPos.y = f.pos.y; f.targetPos.z = f.pos.z;
     }
     return f.id;
   }
