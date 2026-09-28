@@ -9,6 +9,11 @@ import { Vox, rr, jit, pick, chance, sweep, wanderCurve, type NoiseColor } from 
 
 // ── building blocks ──────────────────────────────────────────────────────────
 
+/** Scale a whole recipe's output (keeps single events peaking below ~0.6). */
+function trim(v: Vox, k: number): void {
+  v.out.gain.value *= k;
+}
+
 /** Sine "thump" with a downward pitch glide (body of impacts). */
 export function thump(v: Vox, at: number, f0: number, f1: number, decay: number, peak: number, dest: AudioNode = v.out): void {
   const o = v.osc('sine', f0, at, decay + 0.05);
@@ -198,7 +203,7 @@ export function footstep(v: Vox, surface: SurfaceType, sprint: boolean, weight =
     }
     case 'wood': {
       const b = jit(210, 0.12);
-      modes(v, t, [b, b * 2.4, b * 4.1, b * 6.3], [0.14 * sp, 0.09, 0.06, 0.04], [0.25, 0.14, 0.08, 0.04], k);
+      modes(v, t, [b, b * 2.4, b * 4.1, b * 6.3], [0.14 * sp, 0.09, 0.06, 0.04], [0.14, 0.08, 0.045, 0.025], k);
       burst(v, t, 'white', 'highpass', 3000, 0.7, 0.0003, 0.01, 0.25 * k);
       burst(v, t, 'brown', 'lowpass', 250, 0.7, 0.003, 0.07, 0.25 * k);
       modes(v, toe, [b * 1.1, b * 2.6], [0.08, 0.05], [0.12, 0.06], k);
@@ -236,6 +241,7 @@ export function jump(v: Vox): void {
 }
 
 export function land(v: Vox, surface: SurfaceType, velocity: number): void {
+  trim(v, 0.75);
   const t = v.t;
   const k = Math.max(0.15, Math.min(1, (velocity - 3) / 12));
   thump(v, t, 90, 42, 0.18 + 0.12 * k, 0.4 * k);
@@ -281,6 +287,7 @@ export function surfaceGasp(v: Vox): void {
 // ── tools & harvesting ───────────────────────────────────────────────────────
 
 export function swing(v: Vox, item: string | null): void {
+  trim(v, 0.7);
   const t = v.t;
   const spec = item === 'stone_axe' ? { a: 350, b: 1400, c: 500, d: 0.32, q: 1.2, g: 0.45 }
     : item === 'spear' ? { a: 700, b: 2600, c: 900, d: 0.22, q: 2, g: 0.4 }
@@ -355,6 +362,7 @@ export function fleshHit(v: Vox): void {
 }
 
 export function harvestHit(v: Vox, material: string, kind: string): void {
+  trim(v, 0.8);
   if (material === 'wood') chopWood(v, kind);
   else if (material === 'stone') stoneHit(v);
   else if (material === 'plant') plantHit(v);
@@ -363,6 +371,7 @@ export function harvestHit(v: Vox, material: string, kind: string): void {
 
 /** Creak under strain, crack, rush of foliage, then the ground-shaking crash. */
 export function treeFall(v: Vox, palm = false): void {
+  trim(v, 0.65);
   const t = v.t;
   const creakDur = 1.3;
   for (let c = 0; c < 2; c++) {
@@ -466,6 +475,7 @@ export function crafted(v: Vox): void {
 }
 
 export function placed(v: Vox): void {
+  trim(v, 0.8);
   const t = v.t;
   thump(v, t, 72, 44, 0.22, 0.45);
   burst(v, t, 'brown', 'lowpass', 300, 0.7, 0.003, 0.25, 0.45);
@@ -562,6 +572,7 @@ export function hurt(v: Vox, amount: number, source: string): void {
 }
 
 export function died(v: Vox): void {
+  trim(v, 0.6);
   const t = v.t;
   hurt(v, 40, 'fall');
   formantVoice(v, { at: t + 0.35, pitch: [[0, 95], [1.2, 68]], formants: VOWEL.oh, attack: 0.2, hold: 0.4, release: 0.9, peak: 0.2, breath: 0.6, rough: 0.35, roughHz: 20 });
