@@ -24,7 +24,9 @@ const SPEC: QuadSpec = {
   lift: 0.13,
   lieHalfWidth: 0.19,
   frontPole: -1,
-  glowSize: 0.13,
+  glowSize: 0.14,
+  footZ: { front: -0.07, rear: -0.04 },
+  crouchDepth: { drop: 0.16, pitch: 0.09 },
 };
 
 const MAX_HP = 45;
@@ -83,11 +85,15 @@ function buildStalkerBatches(pool: number): Record<string, PartBatch> {
     if (p.y < 0) p.y *= p.z > 0.05 ? 1.3 : 0.8 + Math.max(0, p.z + 0.2) * 0.8;
     const r = Math.hypot(p.x, p.y) || 1;
     const up = Math.max(0, p.y / r);
-    const shoulders = Math.max(0, 1 - Math.abs(p.z - 0.25) / 0.25);
     const spine = Math.max(0, 1 - Math.abs(p.x) / 0.05) * up;
-    p.y += spine * shoulders * (0.02 + hash3(p.x * 90, p.y * 90, p.z * 90) * 0.05);
+    // Raised hackles: a ragged crest of fur from the neck over the shoulders.
+    const crest = Math.max(0, 1 - Math.abs(p.z - 0.22) / 0.3);
+    p.y += spine * crest * (0.03 + hash3(p.x * 140, p.y * 140, p.z * 140) * 0.07);
   });
-  const neck = limbBetween(0, 0.02, 0.4, 0, 0.11, 0.52, 0.085, 0.06, 10);
+  const neck = deform(limbBetween(0, 0.02, 0.4, 0, 0.11, 0.52, 0.085, 0.06, 10), (p) => {
+    // Hackles continue up the back of the neck.
+    if (p.y > 0.06 && Math.abs(p.x) < 0.035) p.y += 0.012 + hash3(p.x * 140, p.y * 140, p.z * 140) * 0.035;
+  });
   const body = merge([trunk, neck,
     ellipsoid(0.075, 0.13, 0.11, 10, 8).translate(0.07, -0.03, 0.28), ellipsoid(0.075, 0.13, 0.11, 10, 8).translate(-0.07, -0.03, 0.28),
     ellipsoid(0.07, 0.12, 0.12, 10, 8).translate(0.065, -0.01, -0.33), ellipsoid(0.07, 0.12, 0.12, 10, 8).translate(-0.065, -0.01, -0.33),

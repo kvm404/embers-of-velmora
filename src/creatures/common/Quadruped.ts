@@ -32,6 +32,10 @@ export interface QuadSpec {
   frontPole?: number;
   /** Size of the additive eye-glow billboards (m), when a glow batch is present. */
   glowSize?: number;
+  /** Neutral paw placement relative to the front / rear joint along z (default +0.02 / -0.02). */
+  footZ?: { front: number; rear: number };
+  /** How far a full crouch lowers the hips (fraction of hipY) and dips the shoulders (rad). */
+  crouchDepth?: { drop: number; pitch: number };
 }
 
 export interface QuadBatches {
@@ -183,9 +187,10 @@ export class QuadAnimator {
     const bob = (Math.abs(Math.sin(ph2 * 2)) * 0.022 * (1 - galloping) - Math.sin(ph2) * 0.05 * galloping) * move;
     const rock = Math.sin(ph2 + 0.8) * 0.09 * galloping;
     const breathe = Math.sin(p.t * 2.2) * 0.004;
-    const crouchDrop = p.crouch * sp.hipY * 0.22;
+    const cd = sp.crouchDepth ?? { drop: 0.22, pitch: 0 };
+    const crouchDrop = p.crouch * sp.hipY * cd.drop;
 
-    let rootPitch = p.pitch + rock - p.graze * 0.06 + p.flinch * 0.1;
+    let rootPitch = p.pitch + rock - p.graze * 0.06 + p.flinch * 0.1 - p.crouch * cd.pitch;
     let rootRoll = p.roll + p.flinch * 0.12 * p.flinchSide;
     let lift = (bob + breathe - crouchDrop - p.sink) * sc;
     if (!alive) {
@@ -271,7 +276,8 @@ export class QuadAnimator {
           offZ = Ls * (-0.5 + (1 - Math.cos(Math.PI * u)) * 0.5);
           up = Math.sin(Math.PI * u) * sp.lift * sc * (0.4 + move * 0.6) * (1 + galloping * 0.6);
         }
-        const lx = s * j.x * sc * 1.05, lz = j.z * sc + offZ + (isFront ? 0.02 : -0.02) * sc;
+        const fz0 = isFront ? (sp.footZ?.front ?? 0.02) : (sp.footZ?.rear ?? -0.02);
+        const lx = s * j.x * sc * 1.05, lz = j.z * sc + offZ + fz0 * sc;
         foot.set(p.x + fz * lx + fx * lz, 0, p.z - fx * lx + fz * lz);
         foot.y = w.heightAt(foot.x, foot.z) + up;
       }
