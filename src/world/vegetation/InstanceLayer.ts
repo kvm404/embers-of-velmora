@@ -113,7 +113,8 @@ export class InstanceLayer {
         mesh.instanceColor = ic;
         mesh.count = 0;
         mesh.frustumCulled = false;
-        mesh.castShadow = p.castShadow ?? true;
+        // Far LOD sits beyond the shadow range: skip it in the shadow pass.
+        mesh.castShadow = lod === 'near' && (p.castShadow ?? true);
         mesh.receiveShadow = true;
         mesh.name = `${this.name}-${lod}`;
         mats.applyDepth(mesh);

@@ -13,13 +13,12 @@ import { CullTracker, InstanceLayer } from './vegetation/InstanceLayer';
 import { BlockerGrid, type BlockerSource } from './props/Blockers';
 import { PickupLayer } from './props/Pickups';
 import { Landmarks } from './props/Landmarks';
-import { Waterfall } from './props/Waterfall';
 import { driftwoodModel, flintModel, rockShape, shellModel, type RockShape } from './props/Rocks';
 
 /**
  * Rocks, boulders, beach debris, loose pickups and the island's landmarks
  * (shipwreck, ruins, jungle temple, waterfall grotto, lighthouse, Beacon of
- * Kaelu). Publishes quest anchors into `ctx.world.landmarks` during init and
+ * Kaelu); the waterfall and lagoon water belong to world/Water. Publishes quest anchors into `ctx.world.landmarks` during init and
  * exposes `blockers` so Vegetation (registered after this) keeps clear of
  * rocks and buildings.
  *
@@ -77,7 +76,6 @@ export class Props implements System, BlockerSource {
     // Landmarks first: they reserve space and publish anchors.
     const lm = new Landmarks(ctx, this.gen, this.mats, this.blockers).build();
     Object.assign(ctx.world.landmarks, lm.anchors);
-    new Waterfall(ctx.scene, this.gen, this.mats);
 
     this.shapes = [0, 1, 2].map((v) => rockShape(v));
     this.rockLayers = this.shapes.map((s, v) => {
@@ -96,7 +94,7 @@ export class Props implements System, BlockerSource {
 
     const R = 0.35;
     this.stones = new PickupLayer(ctx, { kind: 'stone', label: 'Stone', item: 'stone', count: 1, material: 'stone', radius: R, lift: 0.1 },
-      this.shapes[0].geometry, this.mats.solid, 800);
+      rockShape(0, 1).geometry, this.mats.solid, 800);
     this.flint = new PickupLayer(ctx, { kind: 'flint', label: 'Flint', item: 'flint', count: 1, material: 'stone', radius: R, lift: 0.08 },
       flintModel().build(), this.mats.solid, 400);
     this.driftwood = new PickupLayer(ctx, { kind: 'driftwood', label: 'Driftwood', item: 'wood', count: 2, material: 'wood', radius: 0.5, lift: 0.12 },
@@ -328,7 +326,7 @@ export class Props implements System, BlockerSource {
   update(dt: number): void {
     if (!this.mats) return;
     // Vegetation normally advances the shared wind/time uniforms.
-    if (!this.ctx.get('vegetation')) this.mats.update(dt, this.ctx.state.weather.wind);
+    if (!this.ctx.get('vegetation')) this.mats.update(dt, this.ctx.state.weather.wind, this.ctx.state.weather.wetness);
     const moved = this.cull.update(this.ctx.camera);
     for (const l of this.layers) if (l.tick(dt) || moved) l.refresh(this.cull.view);
   }

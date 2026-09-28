@@ -30,9 +30,9 @@ function displace(p: THREE.Vector3, variant: number, n: Simplex2): void {
   if (p.y < -0.3) p.y = -0.3 + (p.y + 0.3) * 0.15;
 }
 
-export function rockShape(variant: number): RockShape {
+export function rockShape(variant: number, detail = variant === 2 ? 2 : 3): RockShape {
   const n = new Simplex2(100 + variant * 31);
-  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, variant === 2 ? 2 : 3);
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute('normal');
   g.deleteAttribute('uv');
   const pos = g.attributes.position as THREE.BufferAttribute;

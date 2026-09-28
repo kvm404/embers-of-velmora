@@ -75,7 +75,7 @@ const VERT_BODY = /* glsl */ `
   float yaw = r2.y * 6.2831;
   vec3 F = vec3(-sin(yaw), 0.0, cos(yaw));
   vec3 S = vec3(cos(yaw), 0.0, sin(yaw));
-  float w = (0.03 + 0.025 * r2.z) * (1.0 - gT * 0.92) * keep;
+  float w = (0.018 + 0.02 * r2.z) * (1.0 - gT * 0.92) * keep;
   float bend = 0.15 + 0.35 * r1.z;
 
   // wind: travelling gust waves + fine flutter, bending grows with t^2
@@ -91,7 +91,7 @@ const VERT_BODY = /* glsl */ `
   disp.y -= push * 0.4 * gT * hgt;
 
   vec3 gW = vec3(gxz.x, baseY, gxz.y) + S * gSide * w + vec3(0.0, gT * hgt, 0.0) + F * bend * gT * gT * hgt + disp;
-  vec3 objectNormal = normalize(vec3(0.0, 1.0, 0.0) + F * 0.35 + S * gSide * 0.35);
+  vec3 objectNormal = normalize(vec3(0.0, 1.0, 0.0) + F * 0.12 + S * gSide * 0.12);
 
   // colour matches the terrain's grass tints (same noise lookups as TerrainMaterial)
   vec4 nLarge = textureLod(uNoise, tbRot(gxz, 1.73) * 0.013, 0.0);
@@ -100,8 +100,8 @@ const VERT_BODY = /* glsl */ `
   vec3 lush = tbSrgb(vec3(0.34, 0.5, 0.15));
   vec3 dry = tbSrgb(vec3(0.62, 0.62, 0.27));
   vec3 tipC = mix(lush, dry, tint * 0.75 + r2.z * 0.15);
-  vec3 baseC = tipC * vec3(0.55, 0.62, 0.5);
-  vGrassCol = mix(baseC, tipC * 1.15, smoothstep(0.0, 1.0, gT)) * (0.85 + 0.3 * r1.x);
+  vec3 baseC = tipC * vec3(0.72, 0.78, 0.66);
+  vGrassCol = mix(baseC, tipC * 1.12, smoothstep(0.0, 1.0, gT)) * (0.9 + 0.2 * r1.x);
 `;
 
 export class GrassField {
@@ -113,7 +113,7 @@ export class GrassField {
   constructor(scene: THREE.Scene, quality: QualitySettings, mats: VegMaterials, heightTex: THREE.Texture, splatA: THREE.Texture) {
     const density = Math.max(0.1, quality.grassDensity);
     this.radius = 20 + 30 * density;
-    const blades = Math.round(60 + 200 * density);
+    const blades = Math.round(60 + 220 * density);
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
     mat.name = 'grass-field';
     mat.customProgramCacheKey = () => 'tb-grass-field';
@@ -123,6 +123,7 @@ export class GrassField {
       uNoise: mats.uniforms.uNoise,
       uTime: mats.uniforms.uTime,
       uWind: mats.uniforms.uWind,
+      uWet: mats.uniforms.uWet,
       uPlayer: this.uPlayer,
       uRadius: { value: this.radius },
       uPatch: { value: PATCH },
@@ -135,8 +136,9 @@ export class GrassField {
         .replace('#include <beginnormal_vertex>', VERT_BODY)
         .replace('#include <begin_vertex>', 'vec3 transformed = gW - vec3(modelMatrix[3].xyz);');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGrassCol;')
-        .replace('#include <color_fragment>', 'diffuseColor.rgb *= vGrassCol;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGrassCol;\nuniform float uWet;')
+        .replace('#include <color_fragment>', 'diffuseColor.rgb *= vGrassCol * (1.0 - 0.25 * uWet);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.25, uWet * 0.8);')
         .replace(
           '#include <normal_fragment_begin>',
           '#include <normal_fragment_begin>\n  #ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n  #endif',

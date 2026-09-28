@@ -17,9 +17,8 @@ import { GLSL_COMMON, noiseTexture } from './ProceduralTextures';
  * rotated scales (macro variation far away, micro detail up close) so no tiling
  * is visible. Everything is procedural; nothing is downloaded.
  *
- * Hooks for other systems: `uniforms.uWetness` (0..1, rain darkening/gloss) —
- * Weather may drive it directly; Terrain eases it towards `state.weather.rain`
- * by default.
+ * Hooks for other systems: `uniforms.uWetness` (0..1, rain darkening/gloss),
+ * fed from `state.weather.wetness` by Terrain.
  */
 export interface TerrainUniforms {
   uSplatA: THREE.IUniform<THREE.Texture>;
@@ -161,19 +160,23 @@ TSurf terrainSurface() {
     rough += 0.9 * bA.z;
     bump += (0.35 * nFine.r + 0.45 * nMicro.r * nearF) * bA.z;
   }
-  // jungle floor: dark humus under two layers of fallen leaves
+  // jungle floor: humus with small, low-contrast leaf litter (two stretched,
+  // rotated layers so the leaves read as ovals in many directions) and moss
   if (bA.w > 0.0) {
-    vec4 l1 = tN(tbRot(p, 0.37) * 0.55 + 0.17);
-    vec3 soil = mix(tbSrgb(vec3(0.22, 0.16, 0.1)), tbSrgb(vec3(0.3, 0.23, 0.15)), nMed.r);
-    float m1 = smoothstep(0.5, 0.3, l1.g) * smoothstep(0.02, 0.1, l1.a);
-    float m2 = smoothstep(0.45, 0.25, nFine.g) * smoothstep(0.02, 0.08, nFine.a);
-    vec3 litter = mix(soil * 1.35, leafTint(l1.b) * 0.8, 0.55) * (0.8 + 0.35 * l1.r);
-    vec3 c = mix(soil, litter, m1 * mix(0.35, 0.7, nearF));
-    c = mix(c, mix(soil * 1.4, leafTint(fract(nFine.b * 3.7)), 0.5) * (0.75 + 0.3 * nFine.r), m2 * 0.45);
-    c = mix(c, tbSrgb(vec3(0.25, 0.33, 0.12)), smoothstep(0.6, 0.9, nLarge.r) * 0.35); // mossy patches
+    vec4 l1 = tN(tbRot(p, 0.37) * vec2(1.5, 0.75) * 1.3 + 0.17);
+    vec4 l2 = tN(tbRot(p, 2.2) * vec2(1.4, 0.7) * 1.7 + 0.61);
+    vec3 soil = mix(tbSrgb(vec3(0.25, 0.19, 0.13)), tbSrgb(vec3(0.33, 0.26, 0.18)), nMed.r * 0.7 + nFine.r * 0.3);
+    float m1 = smoothstep(0.34, 0.22, l1.g) * step(0.35, l1.b) * nearF;
+    float m2 = smoothstep(0.3, 0.2, l2.g) * step(0.5, l2.b) * nearF;
+    vec3 c = soil * (0.9 + 0.2 * nFine.r);
+    c = mix(c, leafTint(l1.b) * 0.75 * (0.85 + 0.3 * l1.r), m1 * 0.45);
+    c = mix(c, leafTint(fract(l2.b * 3.7)) * 0.7, m2 * 0.4);
+    // far away: an even, slightly warmer litter tone instead of detail
+    c = mix(c, mix(soil, tbSrgb(vec3(0.36, 0.27, 0.16)), 0.35), (1.0 - nearF) * 0.5);
+    c = mix(c, tbSrgb(vec3(0.27, 0.34, 0.13)), smoothstep(0.58, 0.85, nLarge.r * 0.7 + nMed.r * 0.3) * 0.45); // moss
     col += c * bA.w;
-    rough += 0.86 * bA.w;
-    bump += (m1 * 0.45 + m2 * 0.3 + nFine.r * 0.25) * bA.w;
+    rough += 0.88 * bA.w;
+    bump += (m1 * 0.3 + m2 * 0.2 + nFine.r * 0.35 + nMicro.r * 0.15 * nearF) * bA.w;
   }
   // rock + volcanic rock: triplanar so steep faces don't stretch
   if (bB.x > 0.0 || bB.y > 0.0) {
@@ -198,8 +201,12 @@ TSurf terrainSurface() {
       bump += rb * bB.x;
     }
     if (bB.y > 0.0) {
-      vec3 c = mix(tbSrgb(vec3(0.16, 0.145, 0.14)), tbSrgb(vec3(0.27, 0.235, 0.215)), r1.r * 0.7 + nFine.r * 0.3);
-      c = mix(c, tbSrgb(vec3(0.4, 0.27, 0.2)), smoothstep(0.45, 0.8, nLarge.r * 0.7 + nMed.r * 0.3) * 0.55); // oxidised ash
+      // ash: warm grey tephra, dark basalt streaks down the slope, rusty oxidised patches
+      vec3 c = mix(tbSrgb(vec3(0.3, 0.27, 0.25)), tbSrgb(vec3(0.43, 0.39, 0.36)), r1.r * 0.6 + nFine.r * 0.4);
+      float streakA = tN(vec2(atan(p.y - uVolcano.y, p.x - uVolcano.x) * 9.0, length(p - uVolcano.xy) * 0.012)).r;
+      c = mix(c, tbSrgb(vec3(0.17, 0.155, 0.15)), smoothstep(0.55, 0.8, streakA) * 0.7);
+      c = mix(c, tbSrgb(vec3(0.5, 0.31, 0.22)), smoothstep(0.5, 0.82, nLarge.r * 0.7 + nMed.r * 0.3) * 0.5); // oxidised ash
+      c *= 0.9 + 0.2 * nMicro.r * nearF; // grit
       c *= 1.0 - 0.4 * smoothstep(0.22, 0.1, r2.g) * nearF;     // vesicles
       c *= 1.0 - 0.35 * crack;
       col += c * bB.y;
@@ -243,8 +250,8 @@ TSurf terrainSurface() {
   // Rain wetness (porous ground darkens, everything gets glossier).
   float porous = bA.x + bA.y + bA.w + bB.z + 0.5 * (bA.z + bB.x + bB.y);
   float wet = clamp(uWetness, 0.0, 1.0) * (1.0 - bB.w);
-  col *= 1.0 - 0.4 * wet * porous;
-  rough = mix(rough, 0.2, wet * 0.75);
+  col *= mix(1.0, 0.6, wet * porous);
+  rough = mix(rough, 0.15, wet * (0.55 + 0.45 * porous));
 
   o.albedo = col;
   o.rough = rough;
@@ -293,15 +300,12 @@ export class TerrainMaterial {
     this.material = mat;
   }
 
-  /** Set false if another system (e.g. Weather) drives `uniforms.uWetness` itself. */
+  /** Set false if another system drives `uniforms.uWetness` itself. */
   autoWetness = true;
 
-  update(dt: number, rain: number): void {
+  /** `wetness` is state.weather.wetness (Weather already eases it in and out). */
+  update(dt: number, wetness: number): void {
     this.uniforms.uTime.value += dt;
-    if (!this.autoWetness) return;
-    // Ease towards the weather's rain amount; ground dries slower than it wets.
-    const w = this.uniforms.uWetness.value;
-    const k = rain > w ? 0.25 : 0.03;
-    this.uniforms.uWetness.value = w + (rain - w) * Math.min(1, dt * k);
+    if (this.autoWetness) this.uniforms.uWetness.value = wetness;
   }
 }

@@ -67,7 +67,7 @@ export class Terrain implements System {
   }
 
   update(dt: number): void {
-    this.terrainMaterial.update(dt, this.ctx.state.weather.rain);
+    this.terrainMaterial.update(dt, this.ctx.state.weather.wetness);
   }
 
   private buildHeightTexture(): THREE.DataTexture {

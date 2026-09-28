@@ -147,7 +147,7 @@ export function palmModel(seed: number, lean: number, lod: 0 | 1): PlantModel {
     for (let k = 0; k < nuts; k++) {
       const a = (k / nuts) * Math.PI * 2 + rand() * 0.5;
       const c = V(Math.cos(a) * 0.25, -0.32 - rand() * 0.12, Math.sin(a) * 0.25).add(T);
-      solid.sphere(c, 0.12 + rand() * 0.02, 7, 5, rand() < 0.5 ? col('#5a4822') : col('#66702c'), flexTop, SURF.PLAIN, 1.15);
+      solid.sphere(c, 0.12 + rand() * 0.02, 5, 3, rand() < 0.5 ? col('#5a4822') : col('#66702c'), flexTop, SURF.PLAIN, 1.15);
     }
   }
   const F = lod ? 8 : 13;
@@ -201,7 +201,7 @@ export function jungleModel(seed: number, emergent: boolean, lod: 0 | 1): PlantM
     const t = i / N;
     path.push(V(Math.sin(t * 3.1 + ph) * 0.35 * t, t * hTop, Math.cos(t * 2.3 + ph) * 0.3 * t));
   }
-  const barkCol = col(emergent ? '#9d9585' : '#85796a');
+  const barkCol = col(emergent ? '#81796b' : '#6b5f52');
   const finPhase = rand() * 6;
   const fins = emergent ? 6 : 5;
   solid.tube(
@@ -276,12 +276,12 @@ export function jungleModel(seed: number, emergent: boolean, lod: 0 | 1): PlantM
 export function fernModel(seed: number): GeoBuilder {
   const rand = mulberry32(seed);
   const b = new GeoBuilder();
-  const n = 11;
+  const n = 9;
   for (let k = 0; k < n; k++) {
     const yaw = (k / n) * Math.PI * 2 + rand() * 0.4;
     frond(b, {
       origin: V(Math.cos(yaw) * 0.04, 0.02, Math.sin(yaw) * 0.04), yaw,
-      elev: 0.6 + rand() * 0.6, len: 0.9 + rand() * 0.45, width: 0.21, droop: 1.7 + rand() * 0.7, segs: 5,
+      elev: 0.6 + rand() * 0.6, len: 0.9 + rand() * 0.45, width: 0.21, droop: 1.7 + rand() * 0.7, segs: 4,
       cell: 'fern', color: col(rand() < 0.5 ? '#4a7a26' : '#5b8a2f'), flex0: 0, flex1: 0.16, fold: 0.25,
       shape: (s) => Math.pow(Math.sin(Math.PI * Math.min(1, 0.12 + s * 0.9)), 0.8),
       roll: (rand() - 0.5) * 0.8,
@@ -312,14 +312,14 @@ export function berryModel(seed: number): GeoBuilder {
   const rand = mulberry32(seed);
   const b = new GeoBuilder();
   const centre = V(0, 0.45, 0);
-  for (let k = 0; k < 16; k++) {
+  for (let k = 0; k < 13; k++) {
     const a = rand() * Math.PI * 2;
     const e = Math.asin(0.1 + rand() * 0.75);
     const dir = V(Math.cos(a) * Math.cos(e), Math.sin(e) * 0.75, Math.sin(a) * Math.cos(e));
     const c = centre.clone().addScaledVector(dir, BUSH_RADIUS * 0.92);
     for (let j = 0; j < 3; j++) {
       const p = c.clone().add(V((rand() - 0.5) * 0.08, (rand() - 0.5) * 0.08, (rand() - 0.5) * 0.08));
-      b.sphere(p, 0.035 + rand() * 0.012, 6, 4, col('#b3122a').multiplyScalar(0.8 + rand() * 0.3), 0.06 + p.y * 0.05, SURF.PLAIN);
+      b.sphere(p, 0.035 + rand() * 0.012, 4, 3, col('#b3122a').multiplyScalar(0.8 + rand() * 0.3), 0.06 + p.y * 0.05, SURF.PLAIN);
     }
   }
   return b;

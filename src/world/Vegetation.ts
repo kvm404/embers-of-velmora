@@ -116,7 +116,9 @@ export class Vegetation implements System {
     this.berries = new InstanceLayer('berries', 2000, [{ near: Models.berryModel(4).build(), material: this.mats.solid, castShadow: false }]);
     this.clump = new InstanceLayer('grass-clump', 12000, [{ near: Models.grassClumpModel(5).build(), material: this.mats.solidDouble, castShadow: false }]);
     this.flower = new InstanceLayer('flower', 8000, [{ near: Models.flowerModel(6).build(), material: this.mats.solidDouble, castShadow: false }]);
-    for (const l of [this.fern, this.bush, this.clump, this.flower]) l.drawDistance = smallDist;
+    for (const l of [this.bush, this.clump]) l.drawDistance = smallDist;
+    this.fern.drawDistance = smallDist * 0.7;
+    this.flower.drawDistance = Math.min(smallDist, 90);
     this.berries.drawDistance = Math.min(smallDist, 80);
 
     this.coconuts = new PickupLayer(ctx, {
@@ -541,7 +543,7 @@ export class Vegetation implements System {
   update(dt: number, elapsed: number): void {
     if (!this.mats) return;
     const { camera, state } = this.ctx;
-    this.mats.update(dt, state.weather.wind);
+    this.mats.update(dt, state.weather.wind, state.weather.wetness);
     const moved = this.cull.update(camera);
     const v = this.cull.view;
     for (const l of this.layers) {

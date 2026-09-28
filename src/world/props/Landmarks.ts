@@ -525,8 +525,7 @@ export class Landmarks {
     // Rock overhang: big slabs leaning on the alcove walls, pillars at the mouth.
     const tint = col('#9a9a90');
     this.out.rocks.push(
-      { variant: 1, x: GROTTO.x - 3, y: GROTTO.floor + 11.5, z: GROTTO.z - 1, yaw: 0.3, scale: 8.5, tint },
-      { variant: 1, x: GROTTO.x + 4, y: GROTTO.floor + 10.5, z: GROTTO.z + 1, yaw: -0.4, scale: 7, tint },
+      { variant: 1, x: GROTTO.x - 5, y: GROTTO.floor + 9, z: GROTTO.z, yaw: 0.05, scale: 10, tint },
       { variant: 2, x: GROTTO.x + 8.5, y: GROTTO.floor + 0.5, z: GROTTO.z - 6.5, yaw: 1, scale: 2.6, tint },
       { variant: 2, x: GROTTO.x + 8, y: GROTTO.floor + 0.5, z: GROTTO.z + 6.5, yaw: 2, scale: 2.2, tint },
     );

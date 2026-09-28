@@ -34,6 +34,8 @@ export interface WindUniforms {
   uTime: THREE.IUniform<number>;
   uWind: THREE.IUniform<THREE.Vector3>;
   uNoise: THREE.IUniform<THREE.Texture>;
+  /** state.weather.wetness: darker albedo, glossier surfaces. */
+  uWet: THREE.IUniform<number>;
 }
 
 const VERT_HEADER = /* glsl */ `
@@ -112,6 +114,7 @@ function patchVertex(shader: THREE.WebGLProgramParametersWithUniforms, depth: bo
 const SOLID_FRAG = /* glsl */ `
 uniform sampler2D uNoise;
 uniform float uTime;
+uniform float uWet;
 varying vec3 vSWorldPos;
 varying vec3 vSWorldNrm;
 varying vec2 vSUv;
@@ -178,11 +181,11 @@ SSurf solidSurface() {
     vec4 r2 = sTri(wp, tw, 0.45);
     vec4 r3 = sTri(wp, tw, 1.7);
     float crack = 1.0 - smoothstep(0.012, 0.05, r1.a);
-    float pits = smoothstep(0.2, 0.08, r3.g);
+    float pits = smoothstep(0.14, 0.06, r3.g) * (1.0 - smoothstep(6.0, 20.0, length(vViewPosition)));
     float b = r1.r * 0.45 + r2.r * 0.35 + r3.r * 0.2;
-    o.albedo = vec3(0.78 + 0.36 * b) * (1.0 - 0.35 * crack) * (1.0 - 0.18 * pits);
+    o.albedo = vec3(0.78 + 0.36 * b) * (1.0 - 0.3 * crack) * (1.0 - 0.1 * pits);
     o.rough = 0.88;
-    o.bump = b - crack * 0.6 - pits * 0.3;
+    o.bump = b - crack * 0.5 - pits * 0.15;
     float mossMask = smoothstep(0.35, 0.85, wn.y + (r2.r - 0.5) * 0.9);
     if (k > 7.5) {
       float strata = smoothstep(0.1, 0.5, fract(wp.y * 0.9 + r1.r * 1.4));
@@ -222,6 +225,10 @@ SSurf solidSurface() {
     o.emissive = vec3(1.0, 0.35, 0.05) * (c * 3.0 + 0.4) * (0.8 + 0.2 * sin(uTime * 2.0 + a.r * 6.0));
     o.rough = 0.6;
   }
+  // Rain: porous surfaces darken, everything turns glossy.
+  float por = k < 0.5 ? 0.5 : (k > 6.5 && k < 7.5) ? 0.1 : k > 8.5 ? 0.0 : 1.0;
+  o.albedo *= mix(1.0, 0.62, uWet * por);
+  o.rough = mix(o.rough, 0.16, uWet * 0.8);
   return o;
 }
 `;
@@ -276,6 +283,7 @@ export class VegMaterials {
       uTime: { value: 0 },
       uWind: { value: new THREE.Vector3(1, 0, 0.5) },
       uNoise: { value: noiseTexture() },
+      uWet: { value: 0 },
     };
     const u = this.uniforms;
 
@@ -308,6 +316,11 @@ export class VegMaterials {
           '#include <normal_fragment_begin>',
           '#include <normal_fragment_begin>\n  #ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n  #endif',
         )
+        .replace('#include <common>', '#include <common>\nuniform float uWet;')
+        .replace(
+          '#include <roughnessmap_fragment>',
+          '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.22, uWet * 0.8);\n  diffuseColor.rgb *= 1.0 - 0.18 * uWet;',
+        )
         // Cheap translucency: leaves lit from behind still glow a little.
         .replace(
           '#include <emissivemap_fragment>',
@@ -336,11 +349,13 @@ export class VegMaterials {
     mesh.customDepthMaterial = mesh.material === this.foliage ? this.depthFoliage : this.depthSolid;
   }
 
-  update(dt: number, wind: THREE.Vector2): void {
+  update(dt: number, wind: THREE.Vector2, wetness = 0): void {
     this.uniforms.uTime.value += dt;
+    this.uniforms.uWet.value = wetness;
     const len = wind.length();
     if (len > 1e-4) this.windDir.copy(wind).divideScalar(len);
-    const target = Math.min(2.2, len * 0.55);
+    // Weather wind is m/s-ish: ~2.5 on a calm day, up to ~8.5 in a storm.
+    const target = Math.min(2, len * 0.2);
     const w = this.uniforms.uWind.value;
     w.x = this.windDir.x;
     w.y = this.windDir.y;
