@@ -1,4 +1,4 @@
-import { crackleBuffer, cricketBuffer, dropletBuffer, noiseBuffer, rr, jit, type NoiseColor } from './dsp';
+import { crackleBuffer, cricketBuffer, dropletBuffer, noiseBuffer, monoNoiseBuffer, rr, jit, type NoiseColor } from './dsp';
 
 /**
  * Continuous looping textures (ocean, wind, rain, insects, fire...). A Bed
@@ -86,8 +86,8 @@ export abstract class Bed {
     this.nodes.push(n);
     return n;
   }
-  protected loop(color: NoiseColor, at: number, rate = 1): AudioBufferSourceNode {
-    return this.loopBuf(noiseBuffer(this.ac, color), at, rate);
+  protected loop(color: NoiseColor, at: number, rate = 1, mono = false): AudioBufferSourceNode {
+    return this.loopBuf(mono ? monoNoiseBuffer(this.ac, color) : noiseBuffer(this.ac, color), at, rate);
   }
   protected loopBuf(buf: AudioBuffer, at: number, rate = 1): AudioBufferSourceNode {
     const s = this.ac.createBufferSource();
@@ -217,6 +217,7 @@ export class WindBed extends Bed {
   private leafG!: GainNode;
   private whBP!: BiquadFilterNode;
   private whG!: GainNode;
+  private whistle = false;
   strength = 1;
   foliage = 0.5;
   altitude = 0;
@@ -227,6 +228,12 @@ export class WindBed extends Bed {
     this.chain(this.loop('pink', at), this.gustBP, this.gustG, this.out);
     this.leafG = this.gain(0.05);
     this.chain(this.loop('white', at), this.filter('highpass', 2500), this.filter('lowpass', 9000), this.leafG, this.out);
+    this.whistle = false;
+  }
+
+  /** The high-altitude whistle band is only built once the player climbs. */
+  private buildWhistle(at: number): void {
+    this.whistle = true;
     this.whBP = this.filter('bandpass', 900, 12);
     this.whG = this.gain(0);
     this.chain(this.loop('white', at), this.whBP, this.whG, this.out);
@@ -234,13 +241,16 @@ export class WindBed extends Bed {
 
   gust(at: number, g: number): void {
     if (!this.running) return;
+    if (!this.whistle && this.altitude > 0.05) this.buildWhistle(at);
     const s = this.strength;
     const tau = rr(0.5, 1.3);
     this.gustBP.frequency.setTargetAtTime(280 + 600 * g, at, tau);
     this.gustG.gain.setTargetAtTime((0.25 + 0.75 * g) * s, at, tau);
     this.leafG.gain.setTargetAtTime(this.foliage * g * s * 0.45, at + 0.15, tau);
-    this.whBP.frequency.setTargetAtTime(jit(750, 0.25) + 300 * g, at, tau * 1.5);
-    this.whG.gain.setTargetAtTime(this.altitude * g * s * 1.6, at, tau);
+    if (this.whistle) {
+      this.whBP.frequency.setTargetAtTime(jit(750, 0.25) + 300 * g, at, tau * 1.5);
+      this.whG.gain.setTargetAtTime(this.altitude * g * s * 1.6, at, tau);
+    }
   }
 }
 
@@ -371,10 +381,13 @@ export class FireBed extends Bed {
       sink = this.panner;
       if (this.pos) setPannerPos(this.panner, this.pos[0], this.pos[1], this.pos[2]);
     }
-    this.chain(this.loopBuf(crackleBuffer(this.ac), at, jit(1, 0.12)), this.filter('highpass', 600), this.gain(0.5 * this.size), sink);
+    // A positional fire is a point source: mono loops (half the filter cost),
+    // the panner gives it its place. A held torch stays stereo.
+    const mono = !!this.model;
+    this.chain(this.loopBuf(crackleBuffer(this.ac, mono), at, jit(1, 0.12)), this.filter('highpass', 600), this.gain(0.5 * this.size), sink);
     const flick = this.am(jit(0.7, 0.2), 0.5, at);
     const flick2 = this.am(jit(2.3, 0.2), 0.3, at);
-    this.chain(this.loop('pink', at), this.filter('bandpass', 500, 0.6), flick, flick2, this.gain(0.35 * this.size), sink);
+    this.chain(this.loop('pink', at, 1, mono), this.filter('bandpass', 500, 0.6), flick, flick2, this.gain(0.35 * this.size), sink);
   }
 
   private pos: [number, number, number] | null = null;

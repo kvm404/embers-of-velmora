@@ -80,6 +80,20 @@ export function noiseBuffer(ac: BaseAudioContext, color: NoiseColor): AudioBuffe
   });
 }
 
+/**
+ * Mono version of a noise colour (channel 0 of the stereo loop). One-shots use
+ * it: everything downstream of a mono source processes one channel, which
+ * halves filter cost, and short events get their width from panning anyway.
+ */
+export function monoNoiseBuffer(ac: BaseAudioContext, color: NoiseColor): AudioBuffer {
+  return cached(ac, `noise:${color}:mono`, () => {
+    const st = noiseBuffer(ac, color);
+    const buf = ac.createBuffer(1, st.length, st.sampleRate);
+    buf.copyToChannel(st.getChannelData(0), 0);
+    return buf;
+  });
+}
+
 // ── Vox: a one-shot voice builder ────────────────────────────────────────────
 
 /**
@@ -107,7 +121,7 @@ export class Vox {
   /** Noise source from a random offset (so no two events sound identical). */
   noise(color: NoiseColor, start: number, dur: number, rate = 1): AudioBufferSourceNode {
     const src = this.ac.createBufferSource();
-    const buf = noiseBuffer(this.ac, color);
+    const buf = monoNoiseBuffer(this.ac, color);
     src.buffer = buf;
     src.loop = true;
     src.playbackRate.value = rate;
@@ -336,12 +350,13 @@ export function makeReverb(ac: BaseAudioContext, o: IrOptions): ConvolverNode {
 // ── pre-rendered texture loops (cheap to play, rich to hear) ─────────────────
 
 /** Fire crackle: sparse pops and snaps of damped resonances. 4 s stereo loop. */
-export function crackleBuffer(ac: BaseAudioContext): AudioBuffer {
-  return cached(ac, 'crackle', () => {
+export function crackleBuffer(ac: BaseAudioContext, mono = false): AudioBuffer {
+  return cached(ac, mono ? 'crackle:mono' : 'crackle', () => {
     const sr = ac.sampleRate;
     const len = sr * 4;
-    const buf = ac.createBuffer(2, len, sr);
-    for (let c = 0; c < 2; c++) {
+    const channels = mono ? 1 : 2;
+    const buf = ac.createBuffer(channels, len, sr);
+    for (let c = 0; c < channels; c++) {
       const d = buf.getChannelData(c);
       let t = 0;
       while (t < len) {
