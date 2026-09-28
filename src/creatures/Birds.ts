@@ -90,8 +90,6 @@ interface Bird {
 }
 
 const ROOT = new THREE.Matrix4();
-const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
-const SIDE = new THREE.Matrix4();
 const INNER = new THREE.Matrix4();
 const M = new THREE.Matrix4();
 const T = new THREE.Vector3();
@@ -107,7 +105,7 @@ export class Birds implements Species {
   readonly kind: string;
   private birds: Bird[] = [];
   private groups: Group[] = [];
-  private b: { body: PartBatch; perch?: PartBatch; inner: PartBatch; outer: PartBatch };
+  private b: { body: PartBatch; perch?: PartBatch; inner: [PartBatch, PartBatch]; outer: [PartBatch, PartBatch] };
   private spawnTimer = Math.random();
   private readonly flyH: [number, number];
 
@@ -123,10 +121,17 @@ export class Birds implements Species {
     this.b = {
       body: new PartBatch(g.body, body, n, { name: `${cfg.kind}-body`, shadow: false, tint }),
       perch: g.perch ? new PartBatch(g.perch, body, n, { name: `${cfg.kind}-perched`, shadow: true }) : undefined,
-      inner: new PartBatch(g.inner, wing, n * 2, { name: `${cfg.kind}-wing`, shadow: false, tint }),
-      outer: new PartBatch(g.outer, wing, n * 2, { name: `${cfg.kind}-hand`, shadow: false, tint }),
+      // Separate mirrored geometry per side: a negative-scale instance matrix would flip facing and shading.
+      inner: [
+        new PartBatch(g.inner, wing, n, { name: `${cfg.kind}-wing-l`, shadow: false, tint }),
+        new PartBatch(mirrorX(g.inner), wing, n, { name: `${cfg.kind}-wing-r`, shadow: false, tint }),
+      ],
+      outer: [
+        new PartBatch(g.outer, wing, n, { name: `${cfg.kind}-hand-l`, shadow: false, tint }),
+        new PartBatch(mirrorX(g.outer), wing, n, { name: `${cfg.kind}-hand-r`, shadow: false, tint }),
+      ],
     };
-    for (const k of ['body', 'perch', 'inner', 'outer'] as const) if (this.b[k]) env.root.add(this.b[k]!.mesh);
+    for (const pb of this.allBatches()) env.root.add(pb.mesh);
     for (let gi = 0; gi < groups; gi++) {
       const grp: Group = {
         active: false, perched: false, leaving: false, cx: 0, cz: 0, gx: 0, gz: 0, timer: 0, dir: 1, leaveX: 0, leaveZ: 0,
@@ -139,7 +144,7 @@ export class Birds implements Species {
           yaw: 0, pitch: 0, bank: 0, phase: Math.random(), flap: 1, flapWant: 1, glideTimer: 0, orbitA: 0, radius: 10, alt: 12,
           wx: 0, wy: 0, wz: 0, retarget: 0, scale: 1, peck: 0, timer: 0, visible: false, puppet: null,
           sBody: this.b.body.alloc(), sPerch: this.b.perch ? this.b.perch.alloc() : -1,
-          sIn: [this.b.inner.alloc(), this.b.inner.alloc()], sOut: [this.b.outer.alloc(), this.b.outer.alloc()],
+          sIn: [this.b.inner[0].alloc(), this.b.inner[1].alloc()], sOut: [this.b.outer[0].alloc(), this.b.outer[1].alloc()],
         });
         grp.members.push(id);
       }
@@ -204,7 +209,7 @@ export class Birds implements Species {
       }
       if (this.cfg.kind === 'jungle_bird') {
         this.b.body.setColor(b.sBody, g.bodyTint);
-        for (let s = 0; s < 2; s++) { this.b.inner.setColor(b.sIn[s], g.wingTint); this.b.outer.setColor(b.sOut[s], g.wingTint); }
+        for (let s = 0; s < 2; s++) { this.b.inner[s].setColor(b.sIn[s], g.wingTint); this.b.outer[s].setColor(b.sOut[s], g.wingTint); }
       }
     }
   }
@@ -213,7 +218,7 @@ export class Birds implements Species {
     const pb = this.b;
     pb.body.hide(b.sBody);
     if (pb.perch) pb.perch.hide(b.sPerch);
-    for (let s = 0; s < 2; s++) { pb.inner.hide(b.sIn[s]); pb.outer.hide(b.sOut[s]); }
+    for (let s = 0; s < 2; s++) { pb.inner[s].hide(b.sIn[s]); pb.outer[s].hide(b.sOut[s]); }
     b.visible = false;
     if (deactivate) { b.active = false; b.puppet = null; }
   }
@@ -290,10 +295,7 @@ export class Birds implements Species {
       const dist = Math.hypot(b.pos.x - pl.x, b.pos.z - pl.z);
       if (dist < 180) this.draw(b, dt, elapsed); else if (b.visible) this.hide(b, false);
     }
-    this.b.body.commit();
-    this.b.perch?.commit();
-    this.b.inner.commit();
-    this.b.outer.commit();
+    for (const pb of this.allBatches()) pb.commit();
   }
 
   private updateGroup(g: Group, dt: number): void {
@@ -401,7 +403,7 @@ export class Birds implements Species {
   private puppetPose(b: Bird, dt: number): void {
     b.flapWant = b.puppet === 'glide' ? 0 : 1;
     b.bank += (0 - b.bank) * damp(4, dt);
-    if (b.mode === 'perch') b.peck = Math.max(0, Math.sin(b.phase * 3) * 1.2 - 0.2);
+    if (b.mode === 'perch') b.peck = 0;
   }
 
   // ── pose ─────────────────────────────────────────────────────────────────
@@ -415,10 +417,10 @@ export class Birds implements Species {
     const ph = b.phase * Math.PI * 2;
 
     if (b.mode === 'perch' && pb.perch) {
-      rootMatrix(ROOT, b.pos, b.yaw, -b.peck * 0.55, 0, b.scale);
+      rootMatrix(ROOT, b.pos, b.yaw, -b.peck * 0.3, 0, b.scale);
       pb.perch.set(b.sPerch, ROOT);
       pb.body.hide(b.sBody);
-      for (let s = 0; s < 2; s++) { pb.inner.hide(b.sIn[s]); pb.outer.hide(b.sOut[s]); }
+      for (let s = 0; s < 2; s++) { pb.inner[s].hide(b.sIn[s]); pb.outer[s].hide(b.sOut[s]); }
       return;
     }
     if (pb.perch) pb.perch.hide(b.sPerch);
@@ -445,12 +447,20 @@ export class Birds implements Species {
     if (cfg.kind === 'bat') { outer *= 1.2; sweep += 0.1 * Math.sin(t * 13 + b.id); }
     const sh = cfg.shoulder;
     for (let s = 0; s < 2; s++) {
-      const side = s === 0 ? ROOT : SIDE.multiplyMatrices(ROOT, MIRROR);
-      localMatrix(INNER, side, sh.x, sh.y, sh.z, 0, sweep * 0.5, inner);
-      pb.inner.set(b.sIn[s], INNER);
-      localMatrix(M, INNER, cfg.innerSpan, 0, 0, 0, sweep, outer - inner * 0.2);
-      pb.outer.set(b.sOut[s], M);
+      // Right side mirrors the left chain: x, yaw and roll flip sign.
+      const m = s === 0 ? 1 : -1;
+      localMatrix(INNER, ROOT, m * sh.x, sh.y, sh.z, 0, m * sweep * 0.5, m * inner);
+      pb.inner[s].set(b.sIn[s], INNER);
+      localMatrix(M, INNER, m * cfg.innerSpan, 0, 0, 0, m * sweep, m * (outer - inner * 0.2));
+      pb.outer[s].set(b.sOut[s], M);
     }
+  }
+
+  private *allBatches(): Generator<PartBatch> {
+    yield this.b.body;
+    if (this.b.perch) yield this.b.perch;
+    yield* this.b.inner;
+    yield* this.b.outer;
   }
 
   // ── dev / tests ──────────────────────────────────────────────────────────
@@ -484,10 +494,7 @@ export class Birds implements Species {
   }
 
   dispose(): void {
-    this.b.body.dispose();
-    this.b.perch?.dispose();
-    this.b.inner.dispose();
-    this.b.outer.dispose();
+    for (const pb of this.allBatches()) pb.dispose();
   }
 }
 
@@ -501,6 +508,25 @@ const JUNGLE_TINTS: Array<[THREE.Color, THREE.Color]> = [
   [new THREE.Color(0.25, 0.8, 0.2), new THREE.Color(0.1, 0.55, 0.35)], // green parrot
   [new THREE.Color(1.0, 0.75, 0.1), new THREE.Color(0.95, 0.35, 0.1)], // sun conure
 ];
+
+/** Mirror a part across x (fixing the triangle winding so faces stay front-facing). */
+function mirrorX(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const m = g.clone().scale(-1, 1, 1);
+  if (!m.index) {
+    const n = m.attributes.position.count;
+    const arr: number[] = new Array(n);
+    for (let i = 0; i < n; i++) arr[i] = i;
+    m.setIndex(arr);
+  }
+  const idx = m.index!;
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i + 1);
+    idx.setX(i + 1, idx.getX(i + 2));
+    idx.setX(i + 2, a);
+  }
+  m.computeVertexNormals();
+  return m;
+}
 
 // ── geometry ─────────────────────────────────────────────────────────────
 interface BirdGeo { body: THREE.BufferGeometry; perch?: THREE.BufferGeometry; inner: THREE.BufferGeometry; outer: THREE.BufferGeometry }
@@ -530,8 +556,9 @@ function gullGeometry(): BirdGeo {
   const foldWing = (s: number) => deform(ellipsoid(0.03, 0.035, 0.17, 8, 6), (p) => { p.z -= Math.max(0, -p.z) * 0.3; })
     .translate(s * 0.055, 0.175, -0.06);
   const folded = paint(merge([foldWing(1), foldWing(-1)]), (_x, _y, z) => (z < -0.17 ? '#1d1d1f' : '#9aa4ae'));
-  const lifted = body.clone().translate(0, 0.16, 0);
-  const perch = merge([lifted, folded, leg(1), leg(-1)]);
+  // Standing posture: chest up, tail down, wings folded over the back.
+  const upper = merge([body.clone(), folded.translate(0, -0.16, 0)]).rotateX(-0.28).translate(0, 0.17, 0);
+  const perch = merge([upper, leg(1), leg(-1)]);
   const inner = wingPaint(flatShape([[0, 0.07], [0.3, 0.055], [0.3, -0.085], [0, -0.12]], 0.006), '#b2bbc5', '#f2f2f0');
   const outer = wingPaint(flatShape([[0, 0.055], [0.2, 0.045], [0.38, -0.03], [0.3, -0.07], [0, -0.085]], 0.005), '#b2bbc5', '#f2f2f0', { x: 0.22, color: '#1c1c1e' });
   return { body, perch, inner, outer };
@@ -545,7 +572,7 @@ function jungleGeometry(): BirdGeo {
   const face = paint(ellipsoid(0.02, 0.022, 0.02, 6, 5).translate(0, 0.02, 0.155).scale(1.6, 1, 1), '#ffffff');
   const bill = paint(deform(cone(0.018, 0.05, 6).rotateX(Math.PI / 2 + 0.6).translate(0, 0.0, 0.17), (p) => { p.y -= Math.max(0, p.z - 0.18) * 0.6; }), '#26221e');
   const eyes = paint(merge([ellipsoid(0.007, 0.007, 0.007, 6, 5).translate(0.035, 0.03, 0.14), ellipsoid(0.007, 0.007, 0.007, 6, 5).translate(-0.035, 0.03, 0.14)]), '#101010');
-  const tail = paint(flatShape([[-0.03, -0.12], [0.03, -0.12], [0.012, -0.42], [-0.012, -0.42]], 0.004), (_x, _y, z) => (z < -0.3 ? '#d8d8d8' : '#ffffff'));
+  const tail = paint(flatShape([[-0.035, -0.1], [0.035, -0.1], [0.022, -0.42], [0, -0.45], [-0.022, -0.42]], 0.004), (_x, _y, z) => (z < -0.3 ? '#d8d8d8' : '#ffffff'));
   const body = merge([feathers, face, bill, eyes, tail]);
   const inner = wingPaint(flatShape([[0, 0.05], [0.17, 0.04], [0.17, -0.07], [0, -0.08]], 0.005), '#ffffff', '#d8d8d8');
   const outer = wingPaint(flatShape([[0, 0.04], [0.14, 0.03], [0.24, -0.04], [0.18, -0.07], [0, -0.07]], 0.004), '#ffffff', '#cfcfcf', { x: 0.14, color: '#9a9a9a' });
