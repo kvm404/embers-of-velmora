@@ -44,6 +44,8 @@ export class PlayerController implements System {
   private readonly tmp = new THREE.Vector3();
   private readonly move = new THREE.Vector3();
   private readonly hvel = new THREE.Vector3();
+  /** External shove (m/s) from 'player:knockback', decays quickly. */
+  private readonly knock = new THREE.Vector3();
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -73,6 +75,11 @@ export class PlayerController implements System {
     this.syncState();
 
     ctx.events.on('player:respawn', ({ position }) => this.teleport(position.x, position.y, position.z));
+    ctx.events.on('player:knockback', ({ x, y, z }) => {
+      this.knock.x += x;
+      this.knock.z += z;
+      if (y > 0 && !this.ctx.state.player.inWater) this.vy = Math.max(this.vy, y);
+    });
   }
 
   teleport(x: number, y: number, z: number): void {
@@ -163,7 +170,8 @@ export class PlayerController implements System {
       this.vy = Math.max(this.vy, -45);
     }
 
-    const desired = { x: this.hvel.x * dt, y: this.vy * dt, z: this.hvel.z * dt };
+    const desired = { x: (this.hvel.x + this.knock.x) * dt, y: this.vy * dt, z: (this.hvel.z + this.knock.z) * dt };
+    this.knock.multiplyScalar(Math.exp(-dt * 5));
     if (this.noclip) {
       const fly = this.tmp.set(-sin * Math.cos(p.pitch) * axis.y + cos * axis.x, Math.sin(p.pitch) * axis.y, -cos * Math.cos(p.pitch) * axis.y - sin * axis.x).multiplyScalar(speed * 4 * dt);
       this.body.setNextKinematicTranslation({ x: pos.x + fly.x, y: pos.y + fly.y, z: pos.z + fly.z });

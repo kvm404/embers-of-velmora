@@ -41,12 +41,16 @@ export interface GameEvents {
   'creature:alert': { kind: string; position: THREEVec };
   'creature:attack': { kind: string; position: THREEVec };
   'creature:died': { kind: string; position: THREEVec };
+  /** Creature vocalisation hint for audio (snort, squeal, growl, caw, chirp, screech, dig...). Throttled. */
+  'creature:vocal': { kind: string; sound: string; position: THREEVec };
 
   // requests handled by gameplay (anyone may emit)
   /** Give the player items (Inventory adds them, then emits 'item:pickup'). */
   'inventory:add': { item: ItemId; count: number };
   /** Damage the player (Survival applies it, then emits 'player:damaged'). */
   'player:hurt': { amount: number; source: string };
+  /** Shove the player horizontally (m/s, decays quickly), e.g. a boar's tusk hit. PlayerController applies it. */
+  'player:knockback': { x: number; y: number; z: number };
 
   // ui → gameplay requests (UI never mutates inventory directly)
   'ui:craft': { result: ItemId };
