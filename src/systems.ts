@@ -1,6 +1,7 @@
 import type { Game } from './core/Game';
 import { Terrain } from './world/Terrain';
 import { Sky } from './world/Sky';
+import { Water } from './world/Water';
 import { PlayerController } from './player/PlayerController';
 import { CameraRig } from './player/CameraRig';
 import { ViewModel } from './player/ViewModel';
@@ -25,6 +26,7 @@ export function registerSystems(game: Game): void {
   // ── world ──────────────────────────────────────────
   game.add(new Terrain());
   game.add(new Sky());
+  game.add(new Water());
   // ── player ─────────────────────────────────────────
   game.add(new PlayerController());
   game.add(new CameraRig());
