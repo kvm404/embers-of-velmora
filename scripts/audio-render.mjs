@@ -124,6 +124,9 @@ const JOBS = {
   'quest-lore': [10, `S.questUpdated(vox(0.05)); S.questCompleted(vox(2.0)); S.loreReveal(vox(4.5)); S.shardPickup(vox(7.0));`],
   'creatures': [9, `let t = 0.05; for (const k of ['boar','stalker','crab','bird']) { S.creatureAlert(vox(t), k); S.creatureAttack(vox(t + 0.9), k); S.creatureDied(vox(t + 1.5), k); t += 2.2; }`],
   'ship-horn': [8, `S.shipHorn(vox(0.05));`],
+  'creature-vocals': [22, `const cues = [['boar','snort'],['boar','squeal'],['stalker','growl'],['stalker','snarl'],['stalker','yelp'],['stalker','whine'],
+      ['gull','caw'],['jungle_bird','chirp'],['bat','screech'],['crab','dig'],['crab','crunch'],['boar','death'],['stalker','death']];
+      cues.forEach(([k, s], i) => S.creatureVocal(vox(0.05 + i * 1.6), k, s)); S.knockback(vox(21), 1);`],
   'survival-loop': [12, `S.metalHit(vox(0.05)); S.hitMaterial(vox(0.7), 'none', 'air'); S.torchIgnite(vox(1.2)); S.torchSnuff(vox(2.6));
       S.raftBoard(vox(3.4)); S.raftLap(vox(4.4)); S.raftCreak(vox(5.0)); S.raftLap(vox(5.8)); S.raftDisembark(vox(6.6));
       S.itemDrop(vox(7.6), 'stone'); S.itemDrop(vox(8.1), 'palm_leaf'); S.itemDrop(vox(8.6), 'coconut');
@@ -200,7 +203,7 @@ async function renderJob(name, seconds, body) {
 }
 
 const t0 = Date.now();
-await page.goto(url, { waitUntil: 'domcontentloaded' });
+await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 });
 
 console.log('\n── offline renders ─────────────────────────────────────────────');
 console.log(`${'name'.padEnd(26)} ${'dur'.padStart(5)}  ${'peak dB'.padStart(7)} ${'rms dB'.padStart(7)} ${'tail dB'.padStart(7)}  nan  render-x  result`);
@@ -384,7 +387,7 @@ if (!flag('skip-live')) {
   const body = src.slice(src.indexOf('export interface GameEvents'), src.indexOf('export type DayPhase'));
   const keys = [...body.matchAll(/^\s*'([^']+)':/gm)].map((m) => m[1]);
 
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.waitForFunction(() => window.__game && window.__game.ctx.world, null, { timeout: 120000 });
   await page.waitForFunction(() => !document.querySelector('.boot-loader'), null, { timeout: 120000 }).catch(() => {});
   console.log(`game loaded in ${Date.now() - t0} ms (incl. renders)`);
@@ -478,6 +481,8 @@ if (!flag('skip-live')) {
       'rescue:ship': () => ({ position: near(0, 250) }),
       'screen:fade': () => ({ to: 0, seconds: 0.5 }),
       'game:loaded': () => ({ fresh: false }),
+      'creature:vocal': () => ({ kind: 'boar', sound: 'snort', position: near(6, 4) }),
+      'player:knockback': () => ({ x: 5, y: 2, z: 3 }),
     };
     const missing = keys.filter((k) => !payloads[k]);
     const emitted = [];
@@ -504,6 +509,17 @@ if (!flag('skip-live')) {
       await wait(250);
     }
     events.emit('item:pickup', { item: 'sun_shard', count: 1 });
+    for (const [k, snd] of [['boar', 'squeal'], ['stalker', 'growl'], ['stalker', 'snarl'], ['stalker', 'yelp'], ['stalker', 'whine'],
+      ['gull', 'caw'], ['jungle_bird', 'chirp'], ['bat', 'screech'], ['crab', 'dig'], ['crab', 'crunch'], ['boar', 'death']]) {
+      events.emit('creature:vocal', { kind: k, sound: snd, position: near(8, 5) });
+      await wait(300);
+    }
+    // Alert with a vocal in the same frame (should play once), then a bare alert (fallback call).
+    events.emit('creature:alert', { kind: 'boar', position: near(10, 4) });
+    events.emit('creature:vocal', { kind: 'boar', sound: 'snort', position: near(10, 4) });
+    await wait(600);
+    events.emit('creature:alert', { kind: 'stalker', position: near(12, -4) });
+    await wait(600);
 
     // World states: campfires + torch, night + rain, underwater.
     st.campfires.push({ x: p.x + 3, y: p.y - 1.5, z: p.z + 2 }, { x: p.x - 6, y: p.y - 1.5, z: p.z + 8 });
