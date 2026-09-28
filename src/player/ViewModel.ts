@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RenderPass } from 'postprocessing';
+import { CopyPass, RenderPass } from 'postprocessing';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import { ITEMS, type ItemId } from '../gameplay/Items';
@@ -101,6 +101,8 @@ export class ViewModel implements System {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(56, 1, 0.01, 20);
   private pass!: RenderPass;
+  /** Blits the frame to screen when no effect pass follows ours (a RenderPass can't be last). */
+  private copy = new CopyPass();
   private rig = new THREE.Group();
   private armR = new THREE.Group();
   private armL = new THREE.Group();
@@ -218,16 +220,29 @@ export class ViewModel implements System {
     this.onEquip(ctx.state.player.equipped);
   }
 
-  /** Keep our pass directly after the main RenderPass (PostFX may rebuild the chain). */
+  /**
+   * Keep our pass directly after the main RenderPass (PostFX may rebuild the
+   * chain). Both RenderPasses draw into the composer's input buffer, so when
+   * nothing follows ours a CopyPass is appended to present the frame.
+   */
   private ensurePass(): void {
     const composer = this.ctx.engine.composer;
     const passes = (composer as unknown as { passes: unknown[] }).passes;
     const main = passes.indexOf(this.ctx.engine.renderPass);
     const mine = passes.indexOf(this.pass);
-    if (main >= 0 && mine === main + 1) return;
-    if (mine >= 0) composer.removePass(this.pass);
-    const idx = passes.indexOf(this.ctx.engine.renderPass);
-    composer.addPass(this.pass, idx >= 0 ? idx + 1 : 0);
+    if (main < 0 || mine !== main + 1) {
+      if (mine >= 0) composer.removePass(this.pass);
+      const idx = passes.indexOf(this.ctx.engine.renderPass);
+      composer.addPass(this.pass, idx >= 0 ? idx + 1 : 0);
+    }
+    const at = passes.indexOf(this.pass);
+    const copyAt = passes.indexOf(this.copy);
+    const othersAfter = passes.length - 1 - at - (copyAt > at ? 1 : 0);
+    if (othersAfter > 0 && copyAt >= 0) composer.removePass(this.copy);
+    else if (othersAfter === 0 && copyAt !== passes.length - 1) {
+      if (copyAt >= 0) composer.removePass(this.copy);
+      composer.addPass(this.copy);
+    }
   }
 
   fadeScreen(to: number, seconds: number): void {
@@ -594,6 +609,7 @@ export class ViewModel implements System {
 
   dispose(): void {
     this.ctx.engine.composer.removePass(this.pass);
+    this.ctx.engine.composer.removePass(this.copy);
     this.flamePool.dispose();
   }
 }
