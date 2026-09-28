@@ -147,7 +147,7 @@ const JOBS = {
   'music-title': [45, `score('title', 44);`],
   'music-day': [60, `score('day', 59);`],
   'music-night': [60, `score('night', 59);`],
-  'music-danger': [30, `const c = score('day', 29); c.setDanger(1);`],
+  'music-danger': [30, `const c = composer(); c.setMood('day', true); c.setDanger(1); c.start(0.1); c.schedule(29);`],
   'stingers': [22, `const c = composer(); c.stinger('discovery', 0.1); c.stinger('shard', 7.5); c.stinger('death', 14);`],
   'music-finale': [82, `const c = composer(); c.setMood('finale', true); c.start(0.1); c.schedule(81);`],
 };
@@ -289,7 +289,7 @@ async function cpuScene(secs, quality, omit = []) {
     if (!has('cicada')) cic.set(0, 0.01, 0);
     if (!has('waterfall')) wf.set(0, 0.01, 0);
     if (!has('fires')) for (const b of fires) b.set(0, 0.01, 0);
-    const comp = new C.Composer(ac, music, hallRev);
+    const comp = new C.Composer(ac, music, hallRev, !hq);
     comp.setMood('day', true);
     comp.start(0.1);
     const species = ['chirper', 'warbler', 'whistler', 'trill'].map((k) => N.makeSpecies(k));
