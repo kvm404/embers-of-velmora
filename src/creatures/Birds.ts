@@ -295,7 +295,8 @@ export class Birds implements Species {
       const dist = Math.hypot(b.pos.x - pl.x, b.pos.z - pl.z);
       if (dist < 180) this.draw(b, dt, elapsed); else if (b.visible) this.hide(b, false);
     }
-    for (const pb of this.allBatches()) pb.commit();
+    const list = this.allBatches();
+    for (let i = 0; i < list.length; i++) list[i].commit();
   }
 
   private updateGroup(g: Group, dt: number): void {
@@ -456,11 +457,14 @@ export class Birds implements Species {
     }
   }
 
-  private *allBatches(): Generator<PartBatch> {
-    yield this.b.body;
-    if (this.b.perch) yield this.b.perch;
-    yield* this.b.inner;
-    yield* this.b.outer;
+  /** Cached flat list so the per-frame commit doesn't allocate an iterator. */
+  private batchList: PartBatch[] | null = null;
+  private allBatches(): PartBatch[] {
+    if (!this.batchList) {
+      this.batchList = [this.b.body, ...this.b.inner, ...this.b.outer];
+      if (this.b.perch) this.batchList.push(this.b.perch);
+    }
+    return this.batchList;
   }
 
   // ── dev / tests ──────────────────────────────────────────────────────────
