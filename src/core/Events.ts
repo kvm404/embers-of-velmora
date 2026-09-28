@@ -39,6 +39,12 @@ export interface GameEvents {
   'creature:attack': { kind: string; position: THREEVec };
   'creature:died': { kind: string; position: THREEVec };
 
+  // requests handled by gameplay (anyone may emit)
+  /** Give the player items (Inventory adds them, then emits 'item:pickup'). */
+  'inventory:add': { item: ItemId; count: number };
+  /** Damage the player (Survival applies it, then emits 'player:damaged'). */
+  'player:hurt': { amount: number; source: string };
+
   // ui → gameplay requests (UI never mutates inventory directly)
   'ui:craft': { result: ItemId };
   'ui:selectSlot': { index: number };
