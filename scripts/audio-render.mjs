@@ -124,6 +124,12 @@ const JOBS = {
   'quest-lore': [10, `S.questUpdated(vox(0.05)); S.questCompleted(vox(2.0)); S.loreReveal(vox(4.5)); S.shardPickup(vox(7.0));`],
   'creatures': [9, `let t = 0.05; for (const k of ['boar','stalker','crab','bird']) { S.creatureAlert(vox(t), k); S.creatureAttack(vox(t + 0.9), k); S.creatureDied(vox(t + 1.5), k); t += 2.2; }`],
   'ship-horn': [8, `S.shipHorn(vox(0.05));`],
+  'survival-loop': [12, `S.metalHit(vox(0.05)); S.hitMaterial(vox(0.7), 'none', 'air'); S.torchIgnite(vox(1.2)); S.torchSnuff(vox(2.6));
+      S.raftBoard(vox(3.4)); S.raftLap(vox(4.4)); S.raftCreak(vox(5.0)); S.raftLap(vox(5.8)); S.raftDisembark(vox(6.6));
+      S.itemDrop(vox(7.6), 'stone'); S.itemDrop(vox(8.1), 'palm_leaf'); S.itemDrop(vox(8.6), 'coconut');
+      for (let t = 9.2; t < 11.5; t += 0.78) S.heartbeat(vox(t));`],
+  'beacon': [16, `S.beaconIgnite(vox(0.05)); const c = composer(); c.stinger('beacon', 0.1);`],
+  'shard-stingers': [24, `const c = composer(); c.stinger('shard', 0.1, 1); c.stinger('shard', 7.5, 2); c.stinger('shard', 15, 3);`],
   // ambience
   'amb-beach': [22, `const s = new B.SurfBed(ac, out, null); s.set(0.8, 0.05, 0); for (let t = 0.2; t < 20; t += 6.5) s.wave(t, 0.9);
       const w = new B.WindBed(ac, out); w.strength = 0.8; w.foliage = 0.4; w.set(0.35, 0.05, 0); for (let t = 0.1; t < 21; t += 2.4) w.gust(t, Math.random());
@@ -459,10 +465,23 @@ if (!flag('skip-live')) {
       'game:win': () => ({}),
       'game:saved': () => ({}),
       'ui:modal': () => ({ open: false }),
+      'player:hit': () => ({ kind: 'rock', material: 'stone', damage: 10, position: near() }),
+      'respawn:set': () => ({ position: near(), source: 'campfire' }),
+      'player:oxygen': () => ({ low: false }),
+      'torch:toggled': () => ({ lit: true }),
+      'raft:board': () => ({ position: near(0, 0) }),
+      'raft:disembark': () => ({ position: near(0, 0) }),
+      'item:dropped': () => ({ item: 'stone', count: 1, position: near(1, 1) }),
+      'shard:collected': () => ({ id: 'temple', total: 1, position: near() }),
+      'beacon:lit': () => ({ position: near(40, 60) }),
+      'rescue:ship': () => ({ position: near(0, 250) }),
+      'screen:fade': () => ({ to: 0, seconds: 0.5 }),
+      'game:loaded': () => ({ fresh: false }),
     };
     const missing = keys.filter((k) => !payloads[k]);
     const emitted = [];
-    const order = keys.filter((k) => payloads[k] && k !== 'game:win' && k !== 'player:died' && k !== 'player:respawn');
+    const late = ['game:win', 'player:died', 'player:respawn', 'beacon:lit', 'rescue:ship', 'raft:board', 'raft:disembark', 'player:oxygen'];
+    const order = keys.filter((k) => payloads[k] && !late.includes(k));
     for (const k of order) {
       events.emit(k, payloads[k]());
       emitted.push(k);
@@ -472,6 +491,10 @@ if (!flag('skip-live')) {
     for (const s of ['sand', 'wetsand', 'grass', 'dirt', 'rock', 'wood', 'water']) {
       events.emit('player:footstep', { surface: s, sprint: s === 'rock', position: near(0, 0) });
       await wait(90);
+    }
+    for (const m of ['wood', 'stone', 'plant', 'flesh', 'metal', 'none']) {
+      events.emit('player:hit', { kind: m, material: m, damage: 10, position: near() });
+      await wait(200);
     }
     for (const m of ['wood', 'stone', 'plant', 'flesh']) {
       events.emit('harvest:hit', { kind: m === 'stone' ? 'rock' : m, position: near(), material: m });
@@ -489,7 +512,12 @@ if (!flag('skip-live')) {
     await wait(2500);
     const fires = ctx.get('sfx')?.fireCount ?? -1;
     st.player.underwater = true;
-    await wait(1500);
+    events.emit('player:oxygen', { low: true }); emitted.push('player:oxygen');
+    await wait(2000);
+    events.emit('player:oxygen', { low: false });
+    events.emit('raft:board', { position: near(0, 0) }); emitted.push('raft:board');
+    await wait(3000);
+    events.emit('raft:disembark', { position: near(0, 0) }); emitted.push('raft:disembark');
     st.player.underwater = false;
     events.emit('player:underwater', { value: false });
     // Voice-limiter stress: 120 footsteps in one frame.
@@ -500,6 +528,11 @@ if (!flag('skip-live')) {
     await wait(800);
     events.emit('player:respawn', { position: { x: p.x, y: p.y, z: p.z } }); emitted.push('player:respawn');
     await wait(500);
+    events.emit('beacon:lit', { position: near(40, 60) }); emitted.push('beacon:lit');
+    await wait(3000);
+    events.emit('rescue:ship', { position: near(0, 250) }); emitted.push('rescue:ship');
+    await wait(4500);
+    const moodAfterBeacon = ctx.get('music')?.composer?.mood;
     events.emit('game:win', {}); emitted.push('game:win');
     await wait(4000);
     // Tear down world loops and let voices drain.
@@ -510,7 +543,7 @@ if (!flag('skip-live')) {
     return {
       state: ac.state, sampleRate: ac.sampleRate, missing, emitted: emitted.length,
       fires, afterBurst, voicesEnd: engine.voiceCount, firesEnd: ctx.get('sfx')?.fireCount ?? -1,
-      musicMood: ctx.get('music')?.composer?.mood, ...meter,
+      musicMood: ctx.get('music')?.composer?.mood, moodAfterBeacon, ...meter,
     };
   }, keys);
 
@@ -520,7 +553,8 @@ if (!flag('skip-live')) {
     console.log(`context: ${live.state} @ ${live.sampleRate} Hz; meter frames: ${live.frames}`);
     console.log(`live output peak: ${db(live.peak)} dBFS; NaN/Inf samples: ${live.bad}`);
     console.log(`engine voices: max ${live.maxVoices}, after 120-step burst ${live.afterBurst}, at end ${live.voicesEnd}`);
-    console.log(`music voices max: ${live.maxMusic}; mood after win: ${live.musicMood}`);
+    console.log(`music voices max: ${live.maxMusic}; mood 7.5 s after beacon: ${live.moodAfterBeacon}; after win: ${live.musicMood}`);
+    if (live.moodAfterBeacon !== 'finale') fail(`finale did not start after beacon:lit (mood ${live.moodAfterBeacon})`);
     console.log(`campfire loops: ${live.fires} with 2 fires, ${live.firesEnd} after removal`);
     if (live.missing.length) fail(`no test payload for: ${live.missing.join(', ')}`);
     if (live.state !== 'running') fail(`AudioContext state ${live.state}`);
