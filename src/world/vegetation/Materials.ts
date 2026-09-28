@@ -185,14 +185,27 @@ SSurf solidSurface() {
     float b = r1.r * 0.45 + r2.r * 0.35 + r3.r * 0.2;
     o.albedo = vec3(0.78 + 0.36 * b) * (1.0 - 0.3 * crack) * (1.0 - 0.1 * pits);
     o.rough = 0.88;
-    o.bump = b - crack * 0.5 - pits * 0.15;
+    o.bump = b - crack * 0.25 - pits * 0.15;
     float mossMask = smoothstep(0.35, 0.85, wn.y + (r2.r - 0.5) * 0.9);
     if (k > 7.5) {
       float strata = smoothstep(0.1, 0.5, fract(wp.y * 0.9 + r1.r * 1.4));
       o.albedo *= 0.85 + 0.2 * strata;
       o.bump += strata * 0.3;
     } else {
+      // dressed masonry: running-bond courses with recessed joints and per-block tint
+      vec2 bc = vec2(abs(wn.x) > abs(wn.z) ? wp.z : wp.x, wp.y);
+      if (abs(wn.y) > 0.7) bc = wp.xz * vec2(1.0, 1.9);
+      bc /= vec2(1.25, 0.6);
+      bc.x += floor(bc.y) * 0.5;
+      vec2 bf = fract(bc);
+      float jd = min(min(bf.x, 1.0 - bf.x) * 1.25 * 0.5, min(bf.y, 1.0 - bf.y));
+      float fw = fwidth(jd) + 1e-4;
+      float joint = 1.0 - smoothstep(0.025, 0.025 + fw * 1.5 + 0.02, jd);
+      float bh = fract(sin(dot(floor(bc), vec2(12.9898, 78.233))) * 43758.5453);
+      o.albedo *= (0.88 + 0.24 * bh) * (1.0 - 0.38 * joint);
+      o.bump -= joint * 0.5;
       mossMask *= 0.8;
+      mossMask += joint * 0.35 * smoothstep(0.4, 0.8, r2.r); // moss in the joints
       // grime runs down from joints
       mossMask += smoothstep(0.55, 0.9, r2.r) * 0.25;
     }

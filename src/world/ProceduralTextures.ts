@@ -110,6 +110,10 @@ vec3 tbPerturb(vec3 surfPos, vec3 surfNorm, float h, float strength, float face)
   float det = dot(sx, r1) * face;
   vec2 dh = vec2(dFdx(h), dFdy(h)) * strength;
   vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+  // Cap the tilt (~35°): razor-thin features (cracks, pebble rims) otherwise
+  // produce huge per-pixel gradients that sparkle in the sun.
+  float gl = length(grad), lim = 0.7 * abs(det);
+  if (gl > lim) grad *= lim / gl;
   return normalize(abs(det) * surfNorm - grad);
 }
 `;

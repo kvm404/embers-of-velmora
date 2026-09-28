@@ -524,6 +524,13 @@ export class IslandGen {
       const pr = p.r * 0.72 + n1 * p.r * 0.12;
       path = Math.max(path, smoothstep(pr + 2, pr - 2, d) * (0.75 + 0.25 * smoothstep(-0.2, 0.3, n2)));
     }
+    // Trodden floors inside the grotto and the lighthouse (no grass indoors).
+    {
+      const gx = Math.max(0, Math.abs(x - GROTTO.x) - GROTTO.halfX), gz = Math.max(0, Math.abs(z - GROTTO.z) - GROTTO.halfZ);
+      path = Math.max(path, smoothstep(2.5, 0.5, Math.hypot(gx, gz) + n1 * 0.8));
+      const ld = Math.hypot(x - LANDMARK_XZ.lighthouse.x, z - LANDMARK_XZ.lighthouse.z);
+      path = Math.max(path, smoothstep(6.5, 4.5, ld + n1 * 0.8));
+    }
     grass *= 1 - path;
     jungle *= 1 - path;
     volcanic *= 1 - path;
@@ -535,7 +542,9 @@ export class IslandGen {
     const wetsand = beach * wet;
     const sand = beach * (1 - wet);
     // Bare rock on steep slopes (dark basalt on the volcano).
-    const rk = smoothstep(0.8, 0.72, ny + n1 * 0.025);
+    let rk = smoothstep(0.8, 0.72, ny + n1 * 0.025);
+    // Keep the spawn beach soft: grass and sand instead of bare rock banks.
+    if (this.spawn) rk *= smoothstep(22, 38, Math.hypot(x - this.spawn.x, z - this.spawn.z) + n1 * 4);
     const rockW = rk * (1 - vol * 0.85);
     const volRock = rk * vol * 0.85;
     const keep = 1 - rk;

@@ -166,8 +166,8 @@ TSurf terrainSurface() {
     vec4 l1 = tN(tbRot(p, 0.37) * vec2(1.5, 0.75) * 1.3 + 0.17);
     vec4 l2 = tN(tbRot(p, 2.2) * vec2(1.4, 0.7) * 1.7 + 0.61);
     vec3 soil = mix(tbSrgb(vec3(0.25, 0.19, 0.13)), tbSrgb(vec3(0.33, 0.26, 0.18)), nMed.r * 0.7 + nFine.r * 0.3);
-    float m1 = smoothstep(0.34, 0.22, l1.g) * step(0.35, l1.b) * nearF;
-    float m2 = smoothstep(0.3, 0.2, l2.g) * step(0.5, l2.b) * nearF;
+    float m1 = smoothstep(0.34, 0.22, l1.g) * smoothstep(0.3, 0.4, l1.b) * nearF;
+    float m2 = smoothstep(0.3, 0.2, l2.g) * smoothstep(0.45, 0.55, l2.b) * nearF;
     vec3 c = soil * (0.9 + 0.2 * nFine.r);
     c = mix(c, leafTint(l1.b) * 0.75 * (0.85 + 0.3 * l1.r), m1 * 0.45);
     c = mix(c, leafTint(fract(l2.b * 3.7)) * 0.7, m2 * 0.4);
@@ -189,7 +189,7 @@ TSurf terrainSurface() {
     float crack = 1.0 - smoothstep(0.015, 0.06, r1.a);
     float crack2 = (1.0 - smoothstep(0.01, 0.05, r2.a)) * nearF;
     float facet = r1.b * 0.6 + r2.b * 0.4;
-    float rb = r1.r * 0.45 + r2.r * 0.3 + strata * 0.35 + facet * 0.12 - crack * 0.3 - crack2 * 0.15;
+    float rb = r1.r * 0.45 + r2.r * 0.3 + strata * 0.35 + facet * 0.12 - crack * 0.12 - crack2 * 0.04;
     if (bB.x > 0.0) {
       vec3 c = mix(tbSrgb(vec3(0.4, 0.37, 0.33)), tbSrgb(vec3(0.6, 0.57, 0.51)), r1.r * 0.55 + facet * 0.2 + r2.r * 0.25);
       c *= mix(0.72, 1.0, strata);
@@ -218,8 +218,8 @@ TSurf terrainSurface() {
   // trails and landmark pads: packed earth with pebbles
   if (bB.z > 0.0) {
     vec3 c = mix(tbSrgb(vec3(0.56, 0.45, 0.32)), tbSrgb(vec3(0.46, 0.36, 0.25)), nFine.r * 0.7 + nMed.r * 0.3);
-    float pm = smoothstep(0.3, 0.16, nMicro.g) * nearF;
-    c = mix(c, tbSrgb(vec3(0.66, 0.62, 0.55)) * (0.75 + 0.45 * nMicro.b), pm);
+    float pm = smoothstep(0.22, 0.12, nMicro.g) * step(0.45, nMicro.b) * nearF;
+    c = mix(c, tbSrgb(vec3(0.55, 0.5, 0.43)) * (0.8 + 0.3 * nMicro.b), pm * 0.8);
     float rut = smoothstep(0.3, 0.7, nMed.r) * 0.12;
     c *= 1.0 - rut;
     col += c * bB.z;
