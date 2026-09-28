@@ -5,7 +5,8 @@ import type { THREEVec } from '../core/Events';
 import { Vox, makeWideReverb } from './dsp';
 import { makePanner, setPannerPos } from './beds';
 
-export type BusName = 'sfx' | 'amb' | 'music' | 'ui';
+/** `direct` bypasses the underwater muffle (heard *as* underwater / inside your head). */
+export type BusName = 'sfx' | 'amb' | 'music' | 'ui' | 'direct';
 
 export interface PlayOptions {
   /** World position: the voice is spatialized with a PannerNode. */
@@ -72,6 +73,8 @@ export class AudioEngine implements System {
   private muffle!: BiquadFilterNode;
   private muffleBoost!: BiquadFilterNode;
   private pauseDuck!: GainNode;
+  /** Follows 'screen:fade': the world sinks away while the screen is black. */
+  private fadeGain!: GainNode;
 
   private active: Active[] = [];
   private readyFns: Array<(ac: AudioContext) => void> = [];
@@ -92,6 +95,11 @@ export class AudioEngine implements System {
     for (const e of this.gestureEvents) window.addEventListener(e, unlock, { capture: true, passive: true });
     ctx.events.on('game:start', unlock);
     ctx.events.on('settings:changed', () => this.applySettings());
+    ctx.events.on('screen:fade', ({ to, seconds }) => {
+      if (!this.ac) return;
+      const k = Math.max(0, Math.min(1, to));
+      this.fadeGain.gain.setTargetAtTime(1 - 0.85 * k, this.ac.currentTime, Math.max(0.05, seconds / 3));
+    });
     document.addEventListener('visibilitychange', () => {
       if (!this.ac) return;
       if (document.hidden) void this.ac.suspend().catch(() => {});
@@ -167,7 +175,8 @@ export class AudioEngine implements System {
     this.muffleBoost.type = 'lowshelf';
     this.muffleBoost.frequency.value = 250;
     this.muffleBoost.gain.value = 0;
-    this.world.connect(this.muffle).connect(this.muffleBoost).connect(this.pauseDuck).connect(this.master);
+    this.fadeGain = g(1);
+    this.world.connect(this.muffle).connect(this.muffleBoost).connect(this.pauseDuck).connect(this.fadeGain).connect(this.master);
 
     // One shared convolution "space" (convolvers are the most expensive node
     // here, so there is exactly one). World sends pass through their own
@@ -198,9 +207,9 @@ export class AudioEngine implements System {
     sfx.connect(sfxWet).connect(this.worldReverb);
     const ambWet = g(0.08);
     amb.connect(ambWet).connect(this.worldReverb);
-    this.buses = { sfx, amb, music, ui };
     this.direct = g(1);
     this.direct.connect(this.pauseDuck);
+    this.buses = { sfx, amb, music, ui, direct: this.direct };
 
     this.master.gain.setTargetAtTime(1, ac.currentTime, 0.5);
     const l = ac.listener;

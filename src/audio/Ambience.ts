@@ -63,6 +63,8 @@ export class Ambience implements System {
     this.engine = ctx.get<AudioEngine>('audio');
     if (!this.engine) return;
     this.engine.onReady((ac) => this.build(ac));
+    // A loaded save can put the player anywhere: re-seat the resident birds.
+    ctx.events.on('game:loaded', () => { if (this.built) this.spawnBirds(); });
     ctx.events.on('weather:lightning', ({ position, intensity }) => {
       this.lightningSeen = true;
       const p = ctx.state.player.position;

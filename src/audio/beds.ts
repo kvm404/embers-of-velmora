@@ -340,9 +340,9 @@ export class WaterfallBed extends SpatialBed {
     const sink = this.makeSink();
     this.air = this.filter('lowpass', 6000, 0.5);
     const mix = this.am(0.31, 0.12, at);
-    this.chain(this.loop('pink', at), this.filter('lowpass', 3500), this.gain(0.7), mix);
-    this.chain(this.loop('white', at), this.filter('bandpass', 1500, 0.5), this.gain(0.35), mix);
-    this.chain(this.loop('brown', at), this.filter('lowpass', 180), this.gain(0.8), mix);
+    this.chain(this.loop('pink', at), this.filter('lowpass', 3500), this.gain(0.5), mix);
+    this.chain(this.loop('white', at), this.filter('bandpass', 1500, 0.5), this.gain(0.25), mix);
+    this.chain(this.loop('brown', at), this.filter('lowpass', 180), this.gain(0.55), mix);
     this.chain(mix, this.air, sink);
   }
 
@@ -360,8 +360,8 @@ export class LavaBed extends SpatialBed {
 
   protected build(at: number): void {
     const sink = this.makeSink();
-    this.chain(this.loop('brown', at, 0.7), this.filter('lowpass', 110), this.am(0.13, 0.3, at), this.gain(1.1), sink);
-    this.chain(this.loop('brown', at, 0.5), this.filter('lowpass', 45, 2), this.gain(0.8), sink);
+    this.chain(this.loop('brown', at, 0.7), this.filter('lowpass', 110), this.am(0.13, 0.3, at), this.gain(0.8), sink);
+    this.chain(this.loop('brown', at, 0.5), this.filter('lowpass', 45, 2), this.gain(0.55), sink);
     this.chain(this.loop('white', at), this.filter('bandpass', 2500, 0.5), this.gain(0.035), sink);
   }
 }
@@ -369,14 +369,15 @@ export class LavaBed extends SpatialBed {
 /** Campfire: a crackle loop plus a soft flickering roar, optionally positional. */
 export class FireBed extends Bed {
   panner: PannerNode | null = null;
-  constructor(ac: BaseAudioContext, dest: AudioNode, private readonly model: PanningModelType | null = null, private readonly size = 1) {
+  constructor(ac: BaseAudioContext, dest: AudioNode, private readonly model: PanningModelType | null = null, private readonly size = 1,
+    private readonly ref = 1.5) {
     super(ac, dest);
   }
 
   protected build(at: number): void {
     let sink: AudioNode = this.out;
     if (this.model) {
-      this.panner = this.reg(makePanner(this.ac, this.model, 1.5, 1, 80));
+      this.panner = this.reg(makePanner(this.ac, this.model, this.ref, 1, this.ref * 55));
       this.panner.connect(this.out);
       sink = this.panner;
       if (this.pos) setPannerPos(this.panner, this.pos[0], this.pos[1], this.pos[2]);

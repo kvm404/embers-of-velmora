@@ -38,6 +38,13 @@ export class Sfx implements System {
   private popT = 1;
   private last: Record<string, number> = {};
   private hovered: Element | null = null;
+  private lastHit = -1e9;
+  private onRaft = false;
+  private raftT = 0;
+  private oxygenLow = false;
+  private heartT = 0;
+  private beaconPos: THREEVec | null = null;
+  private beacon: FireBed | null = null;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -84,8 +91,15 @@ export class Sfx implements System {
 
     // ── tools & harvesting ──
     ev.on('player:swing', ({ item }) => this.fire('sfx', (v) => S.swing(v, item), { priority: 2 }));
+    ev.on('player:hit', ({ kind, material, position }) => {
+      this.lastHit = performance.now();
+      if (material !== 'none' && material !== 'metal') this.lastMaterial.set(kind, material);
+      this.fire('sfx', (v) => S.hitMaterial(v, material, kind), this.at(position, 2, 4, 0.2));
+    });
     ev.on('harvest:hit', ({ kind, position, material }) => {
       this.lastMaterial.set(kind, material);
+      // Interaction already voiced this swing through 'player:hit'.
+      if (performance.now() - this.lastHit < 120) return;
       this.fire('sfx', (v) => S.harvestHit(v, material, kind), this.at(position, 2, 4, 0.2));
     });
     ev.on('harvest:done', ({ kind, position }) => {
@@ -103,10 +117,8 @@ export class Sfx implements System {
 
     // ── inventory & crafting ──
     ev.on('item:pickup', ({ item, count }) => {
-      if (item === 'sun_shard') {
-        this.fire('ui', (v) => S.shardPickup(v), { priority: 3 });
-        return;
-      }
+      // Shards are voiced by 'shard:collected' (with the music stinger).
+      if (item === 'sun_shard') return;
       if (this.throttle('pickup', 0.07)) return;
       this.fire('ui', (v) => S.pickup(v, count), { priority: 3 });
     });
@@ -146,9 +158,38 @@ export class Sfx implements System {
       if (this.throttle('modal', 0.08)) return;
       this.fire('ui', (v) => S.uiPanel(v, open), { priority: 3 });
     });
-    ev.on('game:win', () => {
-      this.fire('sfx', (v) => S.shipHorn(v), { priority: 3, delay: 2.5, wet: 0.6 });
-      this.fire('sfx', (v) => S.shipHorn(v), { priority: 3, delay: 8, wet: 0.7, gain: 0.8 });
+    ev.on('shard:collected', () => this.fire('ui', (v) => S.shardPickup(v), { priority: 3, wet: 0.3 }));
+    ev.on('item:dropped', ({ item, position }) => {
+      if (this.throttle('drop', 0.05)) return;
+      this.fire('sfx', (v) => S.itemDrop(v, item), this.at(position, 2, 3, 0.15));
+    });
+    ev.on('torch:toggled', ({ lit }) => this.fire('sfx', (v) => (lit ? S.torchIgnite(v) : S.torchSnuff(v)), { priority: 2 }));
+    ev.on('raft:board', () => {
+      this.onRaft = true;
+      this.raftT = rr(1, 2);
+      this.fire('sfx', (v) => S.raftBoard(v), { priority: 2 });
+    });
+    ev.on('raft:disembark', () => {
+      this.onRaft = false;
+      this.fire('sfx', (v) => S.raftDisembark(v), { priority: 2 });
+    });
+    ev.on('player:oxygen', ({ low }) => {
+      this.oxygenLow = low;
+      this.heartT = 0;
+    });
+    ev.on('beacon:lit', ({ position }) => {
+      this.beaconPos = { x: position.x, y: position.y + 2, z: position.z };
+      this.fire('sfx', (v) => S.beaconIgnite(v), { pos: this.beaconPos, ref: 25, priority: 3, wet: 0.5 });
+    });
+    ev.on('rescue:ship', ({ position }) => {
+      const pos = { x: position.x, y: position.y + 10, z: position.z };
+      this.fire('sfx', (v) => S.shipHorn(v), { pos, ref: 70, priority: 3, wet: 0.6, delay: 0.8 });
+      this.fire('sfx', (v) => S.shipHorn(v), { pos, ref: 70, priority: 3, wet: 0.7, delay: 6.5, gain: 0.85 });
+    });
+    ev.on('game:loaded', () => {
+      this.onRaft = false;
+      this.oxygenLow = false;
+      this.beaconPos = null;
     });
 
     // ── creatures ──
@@ -199,6 +240,49 @@ export class Sfx implements System {
         this.bubbleT = rr(2.5, 5);
         this.fire('sfx', (v) => S.bubbles(v, v.t, Math.floor(rr(6, 12)), 0.7, 250, 900, 0.07), { priority: 1 });
       }
+    }
+
+    // Low oxygen: a heartbeat that quickens as you stay down.
+    if (this.oxygenLow && st.player.underwater && st.player.alive) {
+      this.heartT -= dt;
+      if (this.heartT <= 0) {
+        this.heartT = 0.78;
+        this.fire('direct', (v) => S.heartbeat(v), { priority: 3 });
+      }
+    }
+
+    // Riding the raft: water lapping at the logs, the odd creak of the lashings.
+    if (this.onRaft && st.player.alive) {
+      this.raftT -= dt;
+      if (this.raftT <= 0) {
+        this.raftT = rr(1.2, 3.2);
+        this.fire('sfx', (v) => {
+          S.raftLap(v, v.t, rr(0.12, 0.25));
+          if (chance(0.35)) S.raftCreak(v, v.t + rr(0.1, 0.4), 0.1);
+        }, { priority: 1, pan: rr(-0.6, 0.6) });
+      }
+    }
+
+    // The lit beacon roars on the summit (audible from well down the slopes).
+    if (this.beaconPos) {
+      const b = this.beaconPos;
+      const d = Math.hypot(b.x - st.player.position.x, b.y - st.player.position.y, b.z - st.player.position.z);
+      const want = d < 220;
+      if (want && !this.beacon) {
+        this.beacon = new FireBed(ac, engine.buses.sfx, this.ctx.quality.level === 'low' ? 'equalpower' : 'HRTF', 1.8, 6);
+        this.beacon.setPosition(b.x, b.y, b.z);
+      }
+      if (this.beacon) {
+        this.beacon.set(want ? 0.9 : 0, 2);
+        this.beacon.tick(ac.currentTime);
+        if (!want && !this.beacon.running) {
+          this.beacon.dispose();
+          this.beacon = null;
+        }
+      }
+    } else if (this.beacon) {
+      this.beacon.dispose();
+      this.beacon = null;
     }
 
     // Held torch crackle.
