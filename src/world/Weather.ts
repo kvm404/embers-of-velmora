@@ -135,6 +135,7 @@ export class Weather implements System {
       w.rain = this.forced;
       w.cloudiness = Math.max(w.cloudiness, 0.3 + this.forced * 0.65);
       if (this.forced > 0.3) w.wetness = Math.max(w.wetness, 0.8);
+      if (this.forced === 0) { w.cloudiness = Math.min(w.cloudiness, 0.35); this.cloudTarget = Math.min(this.cloudTarget, 0.35); }
     }
   }
 
