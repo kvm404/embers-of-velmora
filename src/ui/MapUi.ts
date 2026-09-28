@@ -5,12 +5,17 @@ import { glyph } from './icons';
 import { getModals } from './Modals';
 import { createPanel } from './panel';
 
-const HALF = 400; // metres from centre shown on the map
-const RES = 512; // canvas resolution (≈1.6 m per pixel)
+const HALF = 430; // metres from centre shown on the map (keeps Lighthouse Rock clear of the burnt margin)
+const RES = 512; // canvas resolution (≈1.7 m per pixel)
 
-const LANDMARKS: Record<string, { name: string; radius: number; note: string }> = {
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+const LANDMARKS: Record<string, { name: string; radius: number; note: string; left?: boolean }> = {
   spawn: { name: 'Landing Beach', radius: 60, note: 'Where the sea left you.' },
-  shipwreck: { name: 'The Wreck', radius: 60, note: 'What is left of the ship.' },
+  shipwreck: { name: 'The Wreck', radius: 60, note: 'What is left of the ship.', left: true },
   volcano: { name: 'Mount Kaelu', radius: 150, note: 'The ancient beacon waits on its rim.' },
   lagoon: { name: 'Waterfall Lagoon', radius: 60, note: 'Fresh water below the cliffs.' },
   ruins: { name: 'The Old Stones', radius: 60, note: 'Carvings from before.' },
@@ -64,7 +69,7 @@ export class MapUi implements System {
       if (!lm) continue;
       const m = el('div', 'tb-map-mark', `<i></i><span>${esc(def.name)}</span>`);
       this.place(m, lm.x, lm.z);
-      if (lm.x > HALF * 0.45) m.classList.add('left');
+      if (def.left || lm.x > HALF * 0.45) m.classList.add('left');
       layer.appendChild(m);
       this.markers.set(id, m);
     }
@@ -142,7 +147,7 @@ export class MapUi implements System {
         const x = -HALF + (i + 0.5) * step;
         let h = world.heightAt(x, z);
         // Treat the lagoon as water on the chart.
-        if (lagoon && h < lagoon.y && Math.hypot(x - lagoon.x, z - lagoon.z) < 25) h = -0.5 - (lagoon.y - h) * 0.3;
+        if (lagoon && h < lagoon.y && Math.hypot(x - lagoon.x, z - lagoon.z) < 25) h = -3 - (lagoon.y - h) * 0.6;
         H[j * RES + i] = h;
       }
     }
@@ -158,15 +163,19 @@ export class MapUi implements System {
         // Parchment base.
         let r = 233, gg = 218, b = 178;
         if (h < 0) {
-          // Sea: cool tint deepening offshore.
-          const depth = Math.min(1, -h / 30);
-          const t = 0.18 + depth * 0.32;
-          r = r * (1 - t) + 128 * t; gg = gg * (1 - t) + 160 * t; b = b * (1 - t) + 158 * t;
+          // Sea: an aged ink-teal wash, pale in the shallows and deep offshore.
+          const depth = Math.min(1, Math.sqrt(-h / 28));
+          r = 186 + (84 - 186) * depth; gg = 196 + (112 - 196) * depth; b = 168 + (106 - 168) * depth;
+          // Engraved swell hatching in open water.
+          if (depth > 0.55 && (j + Math.round(Math.sin(i * 0.09) * 2.2)) % 7 === 0) {
+            const a = 0.16 * (depth - 0.55) / 0.45;
+            r *= 1 - a; gg *= 1 - a; b *= 1 - a;
+          }
           // Depth echo lines hugging the coast (classic chart style).
           for (const c of [-1.2, -3.2, -6.5]) {
             if ((at(i + 1, j) - c) * (h - c) < 0 || (at(i, j + 1) - c) * (h - c) < 0) {
-              const a = c === -1.2 ? 0.45 : c === -3.2 ? 0.3 : 0.18;
-              r = r * (1 - a) + 70 * a; gg = gg * (1 - a) + 105 * a; b = b * (1 - a) + 110 * a;
+              const a = c === -1.2 ? 0.4 : c === -3.2 ? 0.28 : 0.18;
+              r = r * (1 - a) + 34 * a; gg = gg * (1 - a) + 64 * a; b = b * (1 - a) + 70 * a;
             }
           }
         } else {
@@ -202,12 +211,19 @@ export class MapUi implements System {
         }
         // Paper grain + burnt edges.
         const n = (rand() - 0.5) * 14;
+        // Superellipse distance to the sheet edge, roughened so the burn looks torn, not stamped.
         const ex = (i / RES) * 2 - 1, ey = (j / RES) * 2 - 1;
-        const edge = Math.max(0, Math.hypot(ex * 0.95, ey * 0.95) - 0.72) * 1.6 + Math.max(0, Math.max(Math.abs(ex), Math.abs(ey)) - 0.9) * 2.2;
-        const burn = 1 - Math.min(0.55, edge * edge * 1.4);
-        d[k] = Math.max(0, Math.min(255, (r + n) * burn));
-        d[k + 1] = Math.max(0, Math.min(255, (gg + n) * burn * 0.98));
-        d[k + 2] = Math.max(0, Math.min(255, (b + n) * burn * 0.93));
+        const wob = Math.sin(i * 0.071 + 1.3) * Math.sin(j * 0.053 + 0.4) * 0.6 + Math.sin(i * 0.023 - j * 0.031) * 0.4;
+        const e = Math.pow(ex ** 6 + ey ** 6, 1 / 6) + wob * 0.022;
+        const vig = 1 - 0.14 * e * e;
+        r *= vig; gg *= vig; b *= vig;
+        const tan = smooth(0.9, 0.985, e) * 0.7;      // toasted, tea-stained margin
+        r += (128 - r) * tan; gg += (84 - gg) * tan; b += (44 - b) * tan;
+        const char = smooth(0.968, 0.997, e);            // charred rim
+        r += (34 - r) * char; gg += (20 - gg) * char; b += (10 - b) * char;
+        d[k] = Math.max(0, Math.min(255, r + n));
+        d[k + 1] = Math.max(0, Math.min(255, gg + n * 0.95));
+        d[k + 2] = Math.max(0, Math.min(255, b + n * 0.85));
         d[k + 3] = 255;
       }
     }
@@ -223,8 +239,8 @@ export class MapUi implements System {
     }
     // Wait for the display fonts so the rose and scale labels use Cinzel/Inter.
     const draw = () => {
-      this.drawRose(g, RES * 0.86, RES * 0.86, RES * 0.07);
-      this.drawScale(g, RES * 0.06, RES * 0.95);
+      this.drawRose(g, RES * 0.845, RES * 0.83, RES * 0.07);
+      this.drawScale(g, RES * 0.09, RES * 0.9);
     };
     Promise.all([document.fonts.load('700 20px Cinzel'), document.fonts.load('600 10px Inter')]).then(draw, draw);
     return canvas;
