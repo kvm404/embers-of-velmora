@@ -39,6 +39,16 @@ export interface GameEvents {
   'creature:attack': { kind: string; position: THREEVec };
   'creature:died': { kind: string; position: THREEVec };
 
+  // ui → gameplay requests (UI never mutates inventory directly)
+  'ui:craft': { result: ItemId };
+  'ui:selectSlot': { index: number };
+  'ui:moveSlot': { from: number; to: number };
+  'ui:useSlot': { index: number };
+  'ui:dropSlot': { index: number };
+  'inventory:changed': Record<string, never>;
+  'settings:changed': Record<string, never>;
+  'player:sleep': { hours: number };
+
   // game flow
   'game:start': Record<string, never>;
   'game:pause': { paused: boolean };

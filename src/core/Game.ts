@@ -7,6 +7,18 @@ import { loadQuality, type QualitySettings } from './Quality';
 import type { System } from './System';
 import type { WorldQuery } from '../world/types';
 import type { ItemId } from '../gameplay/Items';
+import { Targets } from './Targets';
+
+export interface ItemStack { item: ItemId; count: number }
+
+export interface Settings {
+  master: number; // 0..1
+  music: number;
+  sfx: number;
+  sensitivity: number; // multiplier, 1 = default
+  invertY: boolean;
+  showFps: boolean;
+}
 
 /** Mutable state many systems read. Owned by the system named in each comment. */
 export interface SharedState {
@@ -38,6 +50,20 @@ export interface SharedState {
     equipped: ItemId | null;
     torchLit: boolean;
   };
+  /** gameplay/Survival writes; 0..max. */
+  survival: { health: number; maxHealth: number; hunger: number; thirst: number; stamina: number; maxStamina: number };
+  /** gameplay/Inventory writes. Slots 0..5 are the hotbar. Emit 'inventory:changed' after edits. */
+  inventory: { slots: Array<ItemStack | null>; selected: number };
+  /** gameplay/Interaction writes: what the crosshair is on. */
+  interaction: {
+    label: string | null;      // "Palm Tree"
+    action: string | null;     // "[E] Pick up" / "[LMB] Chop"
+    hint: string | null;       // "Needs Stone Axe"
+    health: number | null;     // 0..1 for harvest progress bars
+  };
+  /** gameplay/Quests writes. */
+  quest: { id: string; title: string; objective: string; shards: number; waypoint: { x: number; y: number; z: number } | null };
+  settings: Settings;
   /** True while menus/pause are open. Gameplay systems should idle. */
   paused: boolean;
   /** True once the player clicks "Play" on the title screen. */
@@ -56,6 +82,8 @@ export interface GameContext {
   state: SharedState;
   /** Set by the Terrain system during init; systems registered after it can rely on it. */
   world: WorldQuery;
+  /** Colliders the player can aim at (see core/Targets.ts). */
+  targets: Targets;
   /** Look up another system by name (prefer events for loose coupling). */
   get<T extends System>(name: string): T | undefined;
   /** HTML overlay root for UI. */
@@ -93,6 +121,11 @@ export class Game {
         yaw: 0, pitch: 0, grounded: false, inWater: false, underwater: false,
         sprinting: false, alive: true, equipped: null, torchLit: false,
       },
+      survival: { health: 100, maxHealth: 100, hunger: 100, thirst: 100, stamina: 100, maxStamina: 100 },
+      inventory: { slots: new Array(24).fill(null), selected: 0 },
+      interaction: { label: null, action: null, hint: null, health: null },
+      quest: { id: 'washed_ashore', title: 'Washed Ashore', objective: 'Look around the beach.', shards: 0, waypoint: null },
+      settings: { master: 0.8, music: 0.6, sfx: 0.9, sensitivity: 1, invertY: false, showFps: false },
       paused: true,
       started: false,
     };
@@ -108,6 +141,7 @@ export class Game {
       quality: this.quality,
       state,
       world: undefined as unknown as WorldQuery,
+      targets: new Targets(),
       get: <T extends System>(name: string) => systems.find((s) => s.name === name) as T | undefined,
       uiRoot,
     };
