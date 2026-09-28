@@ -756,3 +756,11 @@ kbd {
   .tb-gauge.crit, .tb-stamina.crit, .tb-breath.crit, .tb-fx-low.on, .tb-fx-water::before, .tb-slot.lit::after { animation: none; }
   .tb-quest.updated { animation: none; }
 }
+
+/* gameplay's ?dev panel (inline-styled, top-right) would cover the day dial and quest tracker;
+   park it top-left under the FPS counter instead. Dev builds only. */
+#ui > .dev-panel {
+  top: calc(var(--s) * 44) !important;
+  left: calc(var(--s) * 14) !important;
+  right: auto !important;
+}
