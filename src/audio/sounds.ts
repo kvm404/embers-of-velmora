@@ -689,7 +689,7 @@ export function creatureClass(kind: string): CreatureClass {
   if (/stalker|jackal|wolf|hound/.test(k)) return 'stalker';
   if (/crab/.test(k)) return 'crab';
   if (/fish/.test(k)) return 'fish';
-  if (/bird|gull|parrot/.test(k)) return 'bird';
+  if (/bird|gull|parrot|bat/.test(k)) return 'bird';
   return 'other';
 }
 
@@ -894,4 +894,126 @@ export function heartbeat(v: Vox, k = 1): void {
   thump(v, t, 62, 40, 0.18, 0.45 * k);
   thump(v, t + 0.22, 55, 36, 0.2, 0.32 * k);
   burst(v, t, 'brown', 'lowpass', 140, 0.7, 0.004, 0.1, 0.15 * k);
+}
+
+// ── creature vocal cues (creature:vocal) ─────────────────────────────────────
+
+/** Bat echolocation squeaks: a few very high, fast FM chirps. */
+function batScreech(v: Vox, at: number, peak: number): void {
+  const n = Math.floor(rr(2, 5));
+  for (let i = 0; i < n; i++) {
+    const st = at + i * rr(0.05, 0.09);
+    const f0 = rr(7000, 9500);
+    const o = v.osc('sine', f0, st, 0.05);
+    sweep(o.frequency, st, f0, f0 * 0.6, 0.03);
+    v.chain(o, v.ahr(st, 0.004, 0.01, 0.025, peak * rr(0.6, 1)), v.out);
+  }
+}
+
+/** Crab burrowing: quick scrapes of wet sand. */
+function crabDig(v: Vox, at: number, peak: number): void {
+  for (let i = 0; i < 4; i++) grit(v, at + i * rr(0.08, 0.13), 0.07, 6, jit(2400, 0.2), 1, peak, 0.002, 0.006, (u) => 1 - u);
+  burst(v, at, 'brown', 'lowpass', 400, 0.7, 0.01, 0.2, peak * 0.4);
+}
+
+/** Shell cracking: brittle snaps and a wet crunch. */
+function shellCrunch(v: Vox, at: number, peak: number): void {
+  grit(v, at, 0.12, 12, 3200, 0.8, peak, 0.001, 0.004, (u) => 1 - u * 0.7);
+  const b = jit(2100, 0.15);
+  modes(v, at, [b, b * 1.5], [0.03, 0.02], [0.1, 0.05], 1);
+  burst(v, at + 0.03, 'pink', 'bandpass', 900, 1.2, 0.002, 0.1, peak * 0.5);
+}
+
+/**
+ * The creature soundboard: one call per cue, sized for positional playback.
+ * Creatures throttle these globally, so each can be fairly characterful.
+ */
+export function creatureVocal(v: Vox, kind: string, sound: string): void {
+  const t = v.t;
+  switch (sound) {
+    case 'snort':
+      boarSnort(v, t, 0.4);
+      if (chance(0.5)) boarSnort(v, t + rr(0.14, 0.22), 0.3);
+      if (chance(0.3)) boarGrunt(v, t + 0.35, 0.28, 0.2);
+      break;
+    case 'squeal':
+      squeal(v, t, rr(0.35, 0.6), jit(900, 0.1), jit(1350, 0.1), jit(950, 0.1), 0.28);
+      break;
+    case 'growl':
+      growl(v, t, rr(1.1, 1.7), rr(66, 84), rr(24, 34), 0.4);
+      break;
+    case 'snarl':
+      growl(v, t, rr(0.45, 0.7), rr(110, 140), rr(40, 55), 0.45);
+      burst(v, t + 0.05, 'white', 'bandpass', 2200, 1.5, 0.01, 0.2, 0.12);
+      break;
+    case 'yelp': {
+      const f = rr(650, 820);
+      formantVoice(v, { at: t, pitch: [[0, f], [0.06, f * 1.25], [0.25, f * 0.6]], formants: VOWEL.ee, attack: 0.008, hold: 0.07, release: 0.15, peak: 0.3, breath: 0.3 });
+      break;
+    }
+    case 'whine': {
+      const f = rr(480, 620);
+      formantVoice(v, { at: t, pitch: [[0, f], [0.4, f * 1.12], [1.1, f * 0.72]], formants: VOWEL.oo, attack: 0.12, hold: 0.55, release: 0.4, peak: 0.16, breath: 0.45, vibHz: 6, vib: 12 });
+      break;
+    }
+    case 'caw':
+      gullCaw(v, t);
+      break;
+    case 'chirp':
+      jungleChirp(v, t);
+      break;
+    case 'screech':
+      batScreech(v, t, 0.12);
+      break;
+    case 'dig':
+      crabDig(v, t, 0.3);
+      break;
+    case 'crunch':
+      shellCrunch(v, t, 0.45);
+      break;
+    case 'death':
+      creatureDied(v, kind);
+      break;
+    default:
+      creatureAlert(v, kind);
+  }
+}
+
+/** Gull "kyow": a nasal, falling formant call, often doubled. */
+function gullCaw(v: Vox, at: number): void {
+  const n = chance(0.5) ? 2 : 1 + Math.floor(rr(0, 3));
+  let st = at;
+  for (let i = 0; i < n; i++) {
+    const f = rr(900, 1150);
+    formantVoice(v, { at: st, pitch: [[0, f * 1.15], [0.05, f * 1.25], [0.28, f * 0.8]], formants: VOWEL.squeal, attack: 0.02, hold: 0.1, release: 0.15, peak: 0.16 * (1 - i * 0.15), breath: 0.2, lowpass: 5000 });
+    st += rr(0.3, 0.42);
+  }
+}
+
+/** A small jungle bird: a quick run of FM chirps. */
+function jungleChirp(v: Vox, at: number): void {
+  const n = Math.floor(rr(2, 6));
+  const base = rr(2800, 4200);
+  let st = at;
+  for (let i = 0; i < n; i++) {
+    const f0 = base * rr(0.9, 1.15);
+    const o = v.osc('sine', f0, st, 0.12);
+    sweep(o.frequency, st, f0, f0 * rr(1.1, 1.4), rr(0.04, 0.08));
+    const mod = v.osc('sine', f0 * 0.5, st, 0.12);
+    const mg = v.gain(f0 * 0.08);
+    mod.connect(mg); mg.connect(o.frequency);
+    v.chain(o, v.ahr(st, 0.01, 0.02, 0.05, 0.1), v.out);
+    st += rr(0.07, 0.13);
+  }
+}
+
+/** Knocked back: air rushing past, feet scrabbling for purchase. */
+export function knockback(v: Vox, strength = 1): void {
+  const t = v.t;
+  const k = Math.max(0.3, Math.min(1, strength));
+  const f = v.filter('bandpass', 400, 0.9);
+  sweep(f.frequency, t, 350, 1200, 0.25);
+  v.chain(v.noise('pink', t, 0.5), f, v.ahr(t, 0.05, 0.05, 0.25, 0.3 * k), v.out);
+  grit(v, t + 0.15, 0.35, 10, 1600, 1, 0.35 * k, 0.003, 0.01, (u) => 1 - u);
+  thump(v, t + 0.3, 80, 45, 0.15, 0.25 * k);
 }
