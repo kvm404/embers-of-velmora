@@ -16,6 +16,7 @@ import { Save } from './gameplay/Save';
 import { DevTools } from './gameplay/DevTools';
 import { Particles } from './fx/Particles';
 import { PostFX } from './fx/PostFX';
+import { Creatures } from './creatures/Creatures';
 
 /**
  * System registration order matters: init() runs top-to-bottom and
@@ -43,6 +44,7 @@ export function registerSystems(game: Game): void {
   game.add(new Save(game));
   game.add(new DevTools());
   // ── creatures ──────────────────────────────────────
+  game.add(new Creatures());
   // ── audio ──────────────────────────────────────────
   // ── ui ─────────────────────────────────────────────
   // ── fx ─────────────────────────────────────────────
