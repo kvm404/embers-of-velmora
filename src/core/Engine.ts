@@ -32,7 +32,7 @@ export class Engine {
     // Tone mapping is applied by the post-processing ToneMappingEffect.
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.setPixelRatio(quality.pixelRatio);
 
     this.camera = new THREE.PerspectiveCamera(this.baseFov, 1, 0.1, 4000);

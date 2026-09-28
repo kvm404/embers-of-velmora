@@ -89,7 +89,7 @@ console.log(`fps (headless, not representative): ${fps}`);
 await page.screenshot({ path: path.join(outDir, 'spawn.png') });
 for (const spec of shots) {
   const [name, rest] = spec.split(':');
-  const [x, y, z, yaw = 0, pitch = 0, hours, rain] = rest.split(',').map(Number);
+  const [x, y, z, yaw = 0, pitch = 0, hours, rain] = rest.split(',').map((v) => (v === '' ? NaN : Number(v)));
   await page.evaluate(({ x, y, z, yaw, pitch, hours, rain }) => {
     const g = window.__game;
     const player = g.ctx.get('player');
