@@ -168,7 +168,7 @@ export class PlayerController implements System {
       const fly = this.tmp.set(-sin * Math.cos(p.pitch) * axis.y + cos * axis.x, Math.sin(p.pitch) * axis.y, -cos * Math.cos(p.pitch) * axis.y - sin * axis.x).multiplyScalar(speed * 4 * dt);
       this.body.setNextKinematicTranslation({ x: pos.x + fly.x, y: pos.y + fly.y, z: pos.z + fly.z });
     } else {
-      this.controller.computeColliderMovement(this.collider, desired, undefined, interactionGroups(Groups.PLAYER, Groups.TERRAIN | Groups.STATIC | Groups.DYNAMIC | Groups.CREATURE));
+      this.controller.computeColliderMovement(this.collider, desired, this.ctx.physics.R.QueryFilterFlags.EXCLUDE_SENSORS, interactionGroups(Groups.PLAYER, Groups.TERRAIN | Groups.STATIC | Groups.DYNAMIC | Groups.CREATURE));
       const m = this.controller.computedMovement();
       // Hit a ceiling / landed.
       if (this.vy > 0 && m.y < desired.y * 0.5) this.vy = 0;
