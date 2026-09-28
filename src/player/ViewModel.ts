@@ -84,9 +84,10 @@ function holdFor(id: ItemId): { p: [number, number, number]; r: [number, number,
   switch (id) {
     case 'stone_axe': return { p: [0, 0, 0], r: [-0.25, 0, 0.05], s: 1 };
     case 'spear': return { p: [0, 0, 0], r: [-1.25, 0.05, 0.08], s: 1 };
-    case 'torch': return { p: [0, 0, 0], r: [-0.18, 0, 0.12], s: 1 };
+    case 'torch': return { p: [0, -0.07, 0], r: [-0.72, 0.1, 0.22], s: 1 };
     case 'water_flask': case 'water_flask_full': return { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0], s: 1 };
-    case 'sun_shard': return { p: [0, 0.07, -0.02], r: [0.3, 0.5, 0], s: 1 };
+    case 'sun_shard': return { p: [0, 0.05, -0.02], r: [0.3, 0.5, 0], s: 0.5 };
+    case 'coconut': return { p: [0, 0.05, -0.03], r: [0.2, 0.4, 0], s: 0.62 };
     case 'raw_fish': case 'cooked_fish': return { p: [0.02, 0.05, -0.03], r: [0.2, 1.4, 0.3], s: 1 };
     case 'wood': return { p: [0, 0.02, -0.02], r: [0.3, 0, 1.2], s: 1 };
     default: return { p: [0, 0.055, -0.025], r: [0.2, 0.4, 0], s: 1 };
@@ -147,8 +148,8 @@ export class ViewModel implements System {
   private readonly v2 = new THREE.Vector3();
   private readonly qInv = new THREE.Quaternion();
   private readonly size = new THREE.Vector2();
-  private readonly baseR = { p: new THREE.Vector3(0.21, -0.25, -0.43), r: new THREE.Euler(0.42, 0.28, 0.1) };
-  private readonly baseL = { p: new THREE.Vector3(-0.23, -0.3, -0.44), r: new THREE.Euler(0.45, -0.3, -0.1) };
+  private readonly baseR = { p: new THREE.Vector3(0.2, -0.185, -0.42), r: new THREE.Euler(0.36, 0.26, 0.1) };
+  private readonly baseL = { p: new THREE.Vector3(-0.21, -0.2, -0.43), r: new THREE.Euler(0.4, -0.28, -0.1) };
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
