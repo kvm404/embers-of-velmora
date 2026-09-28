@@ -1,3 +1,11 @@
+/* Self-hosted fonts (no runtime downloads): latin subsets of the weights the UI uses. */
+@import '@fontsource/cinzel/latin-500.css';
+@import '@fontsource/cinzel/latin-700.css';
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/inter/latin-700.css';
+
 :root {
   --ink: #f4ecd8;
   --ink-dim: rgba(244, 236, 216, 0.7);
