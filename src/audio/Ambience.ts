@@ -59,6 +59,7 @@ export class Ambience implements System {
   private birds: Bird[] = [];
   private lastBird: Bird | null = null;
   private lightningSeen = false;
+  private lastCaw = -1e9;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -67,6 +68,10 @@ export class Ambience implements System {
     this.engine.onReady((ac) => this.build(ac));
     // A loaded save can put the player anywhere: re-seat the resident birds.
     ctx.events.on('game:loaded', () => { if (this.built) this.spawnBirds(); });
+    // Real gulls (Creatures) replace the ambient ones while they are around.
+    ctx.events.on('creature:vocal', ({ sound }) => {
+      if (sound === 'caw') this.lastCaw = performance.now();
+    });
     // A shower rolls in on a gust.
     ctx.events.on('weather:changed', ({ raining }) => {
       const e = this.engine;
@@ -294,7 +299,8 @@ export class Ambience implements System {
     }
     if (T.gull <= 0) {
       T.gull = rr(5, 16) / Math.max(0.3, this.beach);
-      if (this.beach > 0.25 && day > 0.3 && rain < 0.6) {
+      const realGulls = performance.now() - this.lastCaw < 30000;
+      if (!realGulls && this.beach > 0.25 && day > 0.3 && rain < 0.6) {
         const p = st.player.position;
         const off = Math.max(this.shoreDist, 5) + rr(10, 50);
         const side = rr(-30, 30);

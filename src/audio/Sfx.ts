@@ -19,6 +19,8 @@ function guessMaterial(kind: string): Material {
 }
 
 const MAX_FIRES = 4;
+/** Creature vocals farther than this are inaudible anyway; skip them. */
+const VOCAL_RANGE = 90;
 const FIRE_RANGE = 40;
 
 /**
@@ -39,6 +41,8 @@ export class Sfx implements System {
   private last: Record<string, number> = {};
   private hovered: Element | null = null;
   private lastHit = -1e9;
+  private readonly lastVocal = new Map<string, number>();
+  private readonly pending: Array<{ kind: string; what: 'alert' | 'died'; at: number; pos: THREEVec }> = [];
   private onRaft = false;
   private raftT = 0;
   private oxygenLow = false;
@@ -193,9 +197,24 @@ export class Sfx implements System {
     });
 
     // ── creatures ──
-    ev.on('creature:alert', ({ kind, position }) => this.fire('sfx', (v) => S.creatureAlert(v, kind), this.at(position, 1, 5, 0.25)));
+    // 'creature:vocal' is the main creature voice. Alerts and deaths usually
+    // come with a vocal in the same frame, so their generic calls wait a frame
+    // and only play if no vocal from that kind turned up.
+    ev.on('creature:vocal', ({ kind, sound, position }) => {
+      const p = st.player.position;
+      if (Math.hypot(position.x - p.x, position.y - p.y, position.z - p.z) > VOCAL_RANGE) return;
+      this.lastVocal.set(kind, performance.now());
+      const ref = /bat/.test(kind) ? 2 : /crab/.test(kind) ? 1.5 : /gull/.test(kind) ? 8 : /bird/.test(kind) ? 5 : 5;
+      this.fire('sfx', (v) => S.creatureVocal(v, kind, sound), this.at(position, sound === 'death' ? 2 : 1, ref, 0.25));
+    });
+    ev.on('creature:alert', ({ kind, position }) => this.defer(kind, position, 'alert'));
     ev.on('creature:attack', ({ kind, position }) => this.fire('sfx', (v) => S.creatureAttack(v, kind), this.at(position, 2, 5, 0.2)));
-    ev.on('creature:died', ({ kind, position }) => this.fire('sfx', (v) => S.creatureDied(v, kind), this.at(position, 2, 5, 0.25)));
+    ev.on('creature:died', ({ kind, position }) => this.defer(kind, position, 'died'));
+    ev.on('player:knockback', ({ x, y, z }) => {
+      if (this.throttle('knock', 0.3)) return;
+      const k = Math.hypot(x, y, z) / 7;
+      this.fire('sfx', (v) => S.knockback(v, k), { priority: 2 });
+    });
 
     // ── DOM UI clicks & hovers ──
     const clickable = 'button, [role="button"], a[href], .btn, [data-sfx="click"], input[type="range"], input[type="checkbox"], select';
@@ -209,6 +228,25 @@ export class Sfx implements System {
       this.hovered = el;
       if (el && !this.throttle('hover', 0.05)) this.fire('ui', (v) => S.uiHover(v), { priority: 0 });
     }, { capture: true });
+  }
+
+  private defer(kind: string, position: THREEVec, what: 'alert' | 'died'): void {
+    if (this.pending.length > 16) return;
+    this.pending.push({ kind, what, at: performance.now(), pos: { x: position.x, y: position.y, z: position.z } });
+  }
+
+  /** Play deferred alert/death calls that no creature vocal covered. */
+  private flushPending(): void {
+    const now = performance.now();
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const e = this.pending[i];
+      if (now - e.at < 60) continue;
+      this.pending.splice(i, 1);
+      if (now - (this.lastVocal.get(e.kind) ?? -1e9) < 500) continue;
+      const kind = e.kind;
+      if (e.what === 'alert') this.fire('sfx', (v) => S.creatureAlert(v, kind), this.at(e.pos, 1, 5, 0.25));
+      else this.fire('sfx', (v) => S.creatureDied(v, kind), this.at(e.pos, 2, 5, 0.25));
+    }
   }
 
   private fire(bus: BusName, build: (v: Vox) => void, o?: PlayOptions): void {
@@ -241,6 +279,8 @@ export class Sfx implements System {
         this.fire('sfx', (v) => S.bubbles(v, v.t, Math.floor(rr(6, 12)), 0.7, 250, 900, 0.07), { priority: 1 });
       }
     }
+
+    if (this.pending.length) this.flushPending();
 
     // Low oxygen: a heartbeat that quickens as you stay down.
     if (this.oxygenLow && st.player.underwater && st.player.alive) {
