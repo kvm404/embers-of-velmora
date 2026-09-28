@@ -9,7 +9,7 @@ import type { CameraRig } from '../player/CameraRig';
 import { ITEMS } from './Items';
 import type { Inventory } from './Inventory';
 import {
-  crateModel, tabletModel, shardGeo, shardMaterial, brazierModel, shipModel, glowTexture,
+  crateModel, tabletModel, shardGeo, shardMaterial, setShardTime, plinthModel, brazierModel, shipModel, glowTexture,
 } from './Models';
 
 type StageId = 'washed_ashore' | 'make_camp' | 'old_stones' | 'sun_shards' | 'light_beacon' | 'rescued';
@@ -285,10 +285,23 @@ export class Quests implements System {
       return new THREE.Vector3(t.x, this.ground(t.x, t.z + 8), t.z + 8);
     }
     if (id === 'cave') {
-      // Dry ground at the foot of the waterfall cliff, beside the lagoon.
+      // The flat shelf above the lagoon closest to the waterfall cliff.
       const lag = this.lm('lagoon')!;
       const top = this.lm('waterfallTop') ?? { x: lag.x - 30, z: lag.z - 6 };
-      return this.walkToLand(lag, top, lag.y + 0.3, 1.5);
+      let best: THREE.Vector3 | null = null;
+      let bestD = Infinity;
+      for (let a = 0; a < 72; a++) {
+        const ang = (a / 72) * Math.PI * 2;
+        for (let r = 22; r <= 40; r += 1) {
+          const x = lag.x + Math.cos(ang) * r, z = lag.z + Math.sin(ang) * r;
+          const h = world.heightAt(x, z);
+          if (h < lag.y + 1 || world.normalAt(x, z)[1] < 0.95) continue;
+          const d = Math.hypot(x - top.x, z - top.z);
+          if (d < bestD) { bestD = d; best = new THREE.Vector3(x, h, z); }
+          break;
+        }
+      }
+      return best ?? this.walkToLand(lag, top, lag.y + 0.3, 1.5);
     }
     const l = this.lm('lighthouse')!;
     const x = l.x + 7, z = l.z + 7;
@@ -297,13 +310,19 @@ export class Quests implements System {
 
   private spawnShards(): void {
     const { scene, physics } = this.ctx;
-    const glow = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffb040, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.8 });
-    const halo = new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0xff9a2a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 });
+    const glow = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffa040, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.32 });
+    const halo = new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0xff9a2a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.3 });
     const geo = shardGeo();
     const matl = shardMaterial();
     for (const id of ['temple', 'cave', 'lighthouse'] as ShardId[]) {
       const g = this.shardSpot(id);
-      const base = new THREE.Vector3(g.x, g.y + 1.1, g.z);
+      const base = new THREE.Vector3(g.x, g.y + 1.35, g.z);
+      const plinth = plinthModel();
+      plinth.position.copy(g).setY(g.y - 0.05);
+      plinth.rotation.y = g.x * 0.37;
+      scene.add(plinth);
+      physics.world.createCollider(physics.R.ColliderDesc.cylinder(0.32, 0.42).setTranslation(g.x, g.y + 0.3, g.z)
+        .setCollisionGroups(interactionGroups(Groups.STATIC, 0xffff)));
       const group = new THREE.Group();
       group.position.copy(base);
       const crystal = new THREE.Mesh(geo, matl);
@@ -316,10 +335,10 @@ export class Quests implements System {
         crystal.add(c);
       }
       const sprite = new THREE.Sprite(glow);
-      sprite.scale.setScalar(1.6);
+      sprite.scale.setScalar(1.3);
       group.add(sprite);
-      const ring = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), halo);
-      ring.position.set(g.x, g.y + 0.04, g.z);
+      const ring = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2), halo);
+      ring.position.set(g.x, g.y + 0.66, g.z);
       scene.add(group, ring);
       group.userData.ring = ring;
       const shard: Shard = { id, base, group, crystal, collider: null as unknown as RAPIER.Collider, collected: false };
@@ -589,6 +608,7 @@ export class Quests implements System {
     const { state, events } = this.ctx;
     this.time += dt;
     const t = this.time;
+    setShardTime(t);
     // Shards float and turn; the nearest one borrows the quest light.
     const pp = state.player.position;
     let near: Shard | null = null;

@@ -330,8 +330,70 @@ export function shardGeo(): THREE.BufferGeometry {
   return roughen(geo, 0.02, 77);
 }
 
-export const shardMaterial = () =>
-  mat(COLORS.shard, { emissive: 0xffa531, emissiveIntensity: 2.6, rough: 0.18, metal: 0.1, transparent: true, opacity: 0.94 });
+let shardMat: THREE.ShaderMaterial | null = null;
+/**
+ * Faceted, self-lit crystal: each facet gets its own brightness from a fixed
+ * key direction, a white-hot core shows through where the surface faces the
+ * viewer, and a slow pulse runs up the shard. Shared by every shard (world,
+ * beacon, held item); `setShardTime` drives the pulse.
+ */
+export function shardMaterial(): THREE.ShaderMaterial {
+  if (shardMat) return shardMat;
+  shardMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vView; varying vec3 vWorldN; varying float vY;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vView = -mv.xyz;
+        vWorldN = normalize(mat3(modelMatrix) * normal);
+        vY = position.y;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vView; varying vec3 vWorldN; varying float vY;
+      void main() {
+        // Flat facet normal in view space from screen derivatives.
+        vec3 n = normalize(cross(dFdx(vView), dFdy(vView)));
+        vec3 v = normalize(vView);
+        float facing = abs(dot(n, v));
+        float facet = 0.55 + 0.45 * dot(normalize(vWorldN), normalize(vec3(0.4, 0.8, 0.3)));
+        vec3 amber = vec3(1.0, 0.42, 0.08);
+        vec3 gold = vec3(1.0, 0.78, 0.35);
+        vec3 core = vec3(1.2, 1.0, 0.62);
+        vec3 c = mix(amber, gold, facet);
+        c = mix(c, core, pow(facing, 4.0) * 0.6);
+        float pulse = 0.5 + 0.5 * sin(vY * 14.0 - uTime * 2.4);
+        c *= 0.85 + 0.35 * pulse;
+        // Bright rim so the silhouette reads against the sky.
+        c += vec3(1.0, 0.6, 0.2) * pow(1.0 - facing, 2.5) * 0.9;
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  return shardMat;
+}
+
+/** Weathered Kaelu offering stone that a Sun Shard floats above. Origin at ground level. */
+export function plinthModel(): THREE.Group {
+  const g = new THREE.Group();
+  const drum = mesh(faceColors(roughen(new THREE.CylinderGeometry(0.34, 0.46, 0.55, 6, 2), 0.025, 91), COLORS.stone, 0.14), vcMat({ rough: 0.95 }));
+  drum.position.y = 0.26;
+  g.add(drum);
+  const cap = mesh(faceColors(roughen(new THREE.CylinderGeometry(0.4, 0.36, 0.1, 6, 1), 0.015, 92), COLORS.darkStone, 0.1), vcMat({ rough: 0.9 }));
+  cap.position.y = 0.58;
+  g.add(cap);
+  // Sun rune carved into the cap, glowing faintly.
+  const rune = mesh(new THREE.TorusGeometry(0.22, 0.014, 4, 6), mat(0xffb347, { emissive: 0xff9a2a, emissiveIntensity: 1.6 }), false);
+  rune.rotation.x = -Math.PI / 2;
+  rune.position.y = 0.635;
+  g.add(rune);
+  return g;
+}
+
+export function setShardTime(t: number): void {
+  if (shardMat) shardMat.uniforms.uTime.value = t;
+}
 
 function sunShard(scale = 0.45): THREE.Group {
   const g = new THREE.Group();
