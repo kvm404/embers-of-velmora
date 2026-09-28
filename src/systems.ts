@@ -1,6 +1,6 @@
 import type { Game } from './core/Game';
 import { Terrain } from './world/Terrain';
-import { BasicLighting } from './world/BasicLighting';
+import { Sky } from './world/Sky';
 import { PlayerController } from './player/PlayerController';
 import { CameraRig } from './player/CameraRig';
 import { ViewModel } from './player/ViewModel';
@@ -13,6 +13,7 @@ import { Quests } from './gameplay/Quests';
 import { Save } from './gameplay/Save';
 import { DevTools } from './gameplay/DevTools';
 import { Particles } from './fx/Particles';
+import { PostFX } from './fx/PostFX';
 
 /**
  * System registration order matters: init() runs top-to-bottom and
@@ -23,7 +24,7 @@ import { Particles } from './fx/Particles';
 export function registerSystems(game: Game): void {
   // ── world ──────────────────────────────────────────
   game.add(new Terrain());
-  game.add(new BasicLighting());
+  game.add(new Sky());
   // ── player ─────────────────────────────────────────
   game.add(new PlayerController());
   game.add(new CameraRig());
@@ -42,4 +43,5 @@ export function registerSystems(game: Game): void {
   // ── ui ─────────────────────────────────────────────
   // ── fx ─────────────────────────────────────────────
   game.add(new Particles());
+  game.add(new PostFX());
 }

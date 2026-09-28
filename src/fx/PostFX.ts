@@ -1,0 +1,160 @@
+import * as THREE from 'three';
+import {
+  BlendFunction, BloomEffect, EdgeDetectionMode, EffectPass, GodRaysEffect, KernelSize,
+  SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect, type Pass,
+} from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
+import type { GameContext } from '../core/Game';
+import type { System } from '../core/System';
+import type { QualitySettings } from '../core/Quality';
+import { UnderwaterEffect } from './effects/UnderwaterEffect';
+import { ColorGradeEffect } from './effects/ColorGradeEffect';
+import { causticsTexture } from '../utils/proceduralTextures';
+import { lerp, smoothstep } from '../utils/noise';
+import { LAGOON_RADIUS, LAGOON_WATER_LEVEL, LANDMARK_XZ } from '../world/IslandGen';
+
+interface SkyLike { lightColor: THREE.Color }
+
+/**
+ * Post-processing chain on `engine.composer` (after its RenderPass):
+ *
+ *   [N8AO]  ->  EffectPass(underwater, god rays, bloom, ACES tone mapping, grade, vignette)  ->  [SMAA]
+ *
+ * AO, bloom, god rays and SMAA follow `quality` (ao / bloom / antialias; god rays
+ * need bloom and AO, i.e. High+). The chain is rebuilt on 'settings:changed'.
+ * Exposure follows time of day so nights read as dark blue rather than black.
+ */
+export class PostFX implements System {
+  readonly name = 'postfx';
+  private ctx!: GameContext;
+  private passes: Pass[] = [];
+  private underwater!: UnderwaterEffect;
+  private godRays: GodRaysEffect | null = null;
+  private sunProxy!: THREE.Mesh;
+  private sunProxyMat!: THREE.MeshBasicMaterial;
+  private underAmount = 0;
+  private time = 0;
+  private builtFor = '';
+  private readonly fwd = new THREE.Vector3();
+
+  init(ctx: GameContext): void {
+    this.ctx = ctx;
+    this.underwater = new UnderwaterEffect(causticsTexture());
+    this.sunProxyMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, fog: false });
+    this.sunProxy = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), this.sunProxyMat);
+    this.sunProxy.frustumCulled = false;
+    this.sunProxy.matrixAutoUpdate = true;
+    this.build(ctx.engine.quality);
+    ctx.events.on('settings:changed', () => this.build(ctx.engine.quality));
+  }
+
+  private build(q: QualitySettings): void {
+    const key = `${q.ao}|${q.bloom}|${q.antialias}|${q.level}`;
+    if (key === this.builtFor) return;
+    this.builtFor = key;
+    const { composer, camera, scene } = this.ctx.engine;
+    for (const p of this.passes) {
+      composer.removePass(p);
+      p.dispose();
+    }
+    this.passes = [];
+    this.godRays = null;
+
+    if (q.ao) {
+      const ao = new N8AOPostPass(scene, camera, window.innerWidth, window.innerHeight);
+      ao.configuration.aoRadius = 2.2;
+      ao.configuration.distanceFalloff = 1.0;
+      ao.configuration.intensity = 2.2;
+      ao.configuration.color = new THREE.Color(0.02, 0.035, 0.06);
+      ao.configuration.halfRes = q.level !== 'ultra';
+      ao.configuration.depthAwareUpsampling = true;
+      ao.configuration.gammaCorrection = false;
+      ao.setQualityMode(q.level === 'ultra' ? 'Medium' : 'Low');
+      this.passes.push(ao);
+    }
+
+    const effects = [];
+    effects.push(this.underwater);
+    if (q.bloom && q.ao) {
+      this.godRays = new GodRaysEffect(camera, this.sunProxy, {
+        blendFunction: BlendFunction.ADD,
+        samples: 48,
+        density: 0.94,
+        decay: 0.93,
+        weight: 0.5,
+        exposure: 0.55,
+        clampMax: 1,
+        resolutionScale: 0.5,
+        kernelSize: KernelSize.SMALL,
+        blur: true,
+      });
+      effects.push(this.godRays);
+    }
+    if (q.bloom) {
+      effects.push(new BloomEffect({
+        mipmapBlur: true,
+        luminanceThreshold: 1.1,
+        luminanceSmoothing: 0.4,
+        intensity: 0.85,
+        radius: 0.72,
+        levels: 7,
+      }));
+    }
+    effects.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
+    effects.push(new ColorGradeEffect());
+    effects.push(new VignetteEffect({ offset: 0.32, darkness: 0.42 }));
+    const main = new EffectPass(camera, ...effects);
+    main.dithering = true;
+    this.passes.push(main);
+
+    if (q.antialias) {
+      this.passes.push(new EffectPass(camera, new SMAAEffect({
+        preset: SMAAPreset.HIGH,
+        edgeDetectionMode: EdgeDetectionMode.COLOR,
+      })));
+    }
+    for (const p of this.passes) composer.addPass(p);
+    composer.setSize(window.innerWidth, window.innerHeight, false);
+  }
+
+  update(dt: number): void {
+    const { state, engine } = this.ctx;
+    const camera = engine.camera;
+    this.time += dt;
+    const t = state.time;
+
+    // Exposure: lift nights a little, keep noon neutral.
+    const under = state.player.underwater ? 1 : 0;
+    this.underAmount = lerp(this.underAmount, under, 1 - Math.exp(-dt * 10));
+    engine.renderer.toneMappingExposure = lerp(1.55, 1.0, t.daylight) * (1 + this.underAmount * 0.15);
+
+    // Underwater uniforms.
+    const u = this.underwater.uniforms;
+    u.get('uAmount')!.value = this.underAmount;
+    u.get('uTime')!.value = this.time;
+    (u.get('uProjInv')!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
+    (u.get('uCamWorld')!.value as THREE.Matrix4).copy(camera.matrixWorld);
+    const p = state.player.position;
+    const inLagoon = Math.hypot(p.x - LANDMARK_XZ.lagoon.x, p.z - LANDMARK_XZ.lagoon.z) < LAGOON_RADIUS + 2 && p.y < LAGOON_WATER_LEVEL + 0.5;
+    u.get('uWaterLevel')!.value = inLagoon ? LAGOON_WATER_LEVEL : this.ctx.world.waterHeightAt(p.x, p.z);
+    (u.get('uTint')!.value as THREE.Color).setRGB(inLagoon ? 0.62 : 0.5, inLagoon ? 0.95 : 0.88, inLagoon ? 0.82 : 0.95);
+    const sky = this.ctx.get('sky') as unknown as SkyLike | undefined;
+    if (sky) (u.get('uLightColor')!.value as THREE.Color).copy(sky.lightColor).multiplyScalar(0.8);
+
+    // God rays: strongest with a low sun in view, off at night/underwater.
+    if (this.godRays) {
+      const sun = t.sunDirection;
+      camera.getWorldDirection(this.fwd);
+      const facing = smoothstep(0.25, 0.75, this.fwd.dot(sun));
+      const low = 1 - smoothstep(0.35, 0.75, sun.y);
+      const up = smoothstep(-0.03, 0.05, sun.y);
+      const amount = facing * up * (0.35 + 0.65 * low) * (1 - this.underAmount) * (1 - state.weather.rain * 0.8);
+      this.godRays.blendMode.opacity.value = amount;
+      const dist = 2000;
+      this.sunProxy.position.copy(camera.position).addScaledVector(sun, dist);
+      this.sunProxy.scale.setScalar(dist * 0.03);
+      this.sunProxy.updateMatrixWorld();
+      if (sky) this.sunProxyMat.color.copy(sky.lightColor).multiplyScalar(0.35);
+    }
+  }
+}
