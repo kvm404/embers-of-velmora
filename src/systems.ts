@@ -17,6 +17,12 @@ import { DevTools } from './gameplay/DevTools';
 import { Particles } from './fx/Particles';
 import { PostFX } from './fx/PostFX';
 import { Creatures } from './creatures/Creatures';
+import { Hud } from './ui/Hud';
+import { InventoryUi } from './ui/InventoryUi';
+import { Journal } from './ui/Journal';
+import { MapUi } from './ui/MapUi';
+import { Menus } from './ui/Menus';
+import { UiDemo } from './ui/UiDemo';
 
 /**
  * System registration order matters: init() runs top-to-bottom and
@@ -47,6 +53,12 @@ export function registerSystems(game: Game): void {
   game.add(new Creatures());
   // ── audio ──────────────────────────────────────────
   // ── ui ─────────────────────────────────────────────
+  game.add(new UiDemo()); // ?uidemo only; before Hud so its pinned sample values win each frame
+  game.add(new Hud());
+  game.add(new InventoryUi());
+  game.add(new Journal());
+  game.add(new MapUi());
+  game.add(new Menus());
   // ── fx ─────────────────────────────────────────────
   game.add(new Particles());
   game.add(new PostFX());

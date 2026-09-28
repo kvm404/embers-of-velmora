@@ -1,3 +1,11 @@
+/* Self-hosted fonts (no runtime downloads): latin subsets of the weights the UI uses. */
+@import '@fontsource/cinzel/latin-500.css';
+@import '@fontsource/cinzel/latin-700.css';
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/inter/latin-700.css';
+
 :root {
   --ink: #f4ecd8;
   --ink-dim: rgba(244, 236, 216, 0.7);
@@ -8,6 +16,25 @@
   --panel-border: rgba(232, 182, 76, 0.28);
   --font-display: 'Cinzel', Georgia, serif;
   --font-ui: 'Inter', system-ui, sans-serif;
+
+  /* Tidebound UI tokens */
+  --parchment: #f2e6c9;
+  --parchment-deep: #e3cfa0;
+  --ink-dark: #2a1d10;
+  --gold-hi: #f6d58a;
+  --gold-deep: #a8792a;
+  --verdigris: #6fb3a8;
+  --coral: #e0604a;
+  --amber: #e8a24c;
+  --tide: #5fb8c9;
+  --glass: rgba(9, 20, 24, 0.62);
+  --glass-strong: rgba(7, 15, 18, 0.86);
+  --hairline: rgba(232, 182, 76, 0.26);
+  --hairline-soft: rgba(242, 230, 201, 0.12);
+  --shadow-text: 0 1px 2px rgba(0, 0, 0, 0.75), 0 0 12px rgba(0, 0, 0, 0.45);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* 1 design pixel at 1080p; scales from 720p up to 4K. */
+  --s: clamp(0.8px, calc(100vh / 1080), 2.1px);
 }
 
 * { box-sizing: border-box; }
@@ -45,39 +72,100 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 22px;
-  background: radial-gradient(ellipse at 50% 60%, #12404a 0%, #061418 70%);
+  gap: calc(var(--s) * 20);
+  background:
+    radial-gradient(ellipse 60% 50% at 50% 42%, rgba(255, 140, 60, 0.12), transparent 70%),
+    radial-gradient(ellipse at 50% 60%, #0f3640 0%, #051216 72%);
   transition: opacity 0.8s ease;
   z-index: 100;
+  overflow: hidden;
 }
 
 .boot-loader.done { opacity: 0; pointer-events: none; }
 
+.boot-glow {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  width: 70vmin;
+  height: 70vmin;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(232, 150, 60, 0.18), transparent 62%);
+  animation: boot-breathe 4s ease-in-out infinite;
+}
+
+.boot-emblem {
+  position: relative;
+  width: calc(var(--s) * 132);
+  height: calc(var(--s) * 132);
+  filter: drop-shadow(0 calc(var(--s) * 10) calc(var(--s) * 30) rgba(0, 0, 0, 0.6)) drop-shadow(0 0 calc(var(--s) * 24) rgba(232, 150, 60, 0.35));
+  animation: boot-rise 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
 .boot-title {
-  font-family: var(--font-display);
-  font-size: clamp(42px, 8vw, 96px);
-  letter-spacing: 0.22em;
-  color: var(--ink);
-  text-shadow: 0 0 40px rgba(232, 182, 76, 0.35);
+  position: relative;
+  margin-top: calc(var(--s) * 6);
+  font: 700 clamp(40px, calc(var(--s) * 72), 150px) / 1 var(--font-display);
+  letter-spacing: 0.2em;
+  margin-right: -0.2em;
+  background: linear-gradient(180deg, #fff6da 8%, #f2d38a 45%, #d9a441 65%, #9c6b22 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(40, 20, 0, 0.5)) drop-shadow(0 0 26px rgba(232, 150, 60, 0.3));
+  animation: boot-rise 1.4s 0.12s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 .boot-bar {
-  width: min(420px, 70vw);
-  height: 3px;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
-  overflow: hidden;
+  position: relative;
+  width: min(calc(var(--s) * 420), 70vw);
+  height: 2px;
+  margin-top: calc(var(--s) * 10);
+  background: rgba(242, 230, 201, 0.12);
+  overflow: visible;
 }
 
 .boot-fill {
+  position: relative;
   height: 100%;
   width: 0;
-  background: linear-gradient(90deg, var(--gold), var(--ember));
+  background: linear-gradient(90deg, rgba(232, 182, 76, 0.2), var(--gold) 60%, #fff0c0);
   transition: width 0.3s ease;
 }
 
+.boot-fill::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff3cf;
+  box-shadow: 0 0 10px 3px rgba(255, 150, 60, 0.9);
+}
+
 .boot-label {
-  font-size: 13px;
-  letter-spacing: 0.08em;
+  position: relative;
+  font: 500 calc(var(--s) * 12) / 1 var(--font-ui);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   color: var(--ink-dim);
 }
+
+.boot-tip {
+  position: absolute;
+  bottom: calc(var(--s) * 44);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: min(90vw, 40em);
+  text-align: center;
+  font: 500 calc(var(--s) * 15) / 1.5 var(--font-display);
+  letter-spacing: 0.04em;
+  color: rgba(242, 230, 201, 0.72);
+  animation: boot-rise 1.4s 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes boot-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes boot-breathe { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
