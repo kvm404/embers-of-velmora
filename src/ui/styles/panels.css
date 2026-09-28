@@ -93,7 +93,7 @@
 /* ── inventory ── */
 .tb-inv .tb-panel-body { gap: 0; }
 .tb-inv-bag {
-  flex: 1.15;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   padding: calc(var(--s) * 24) calc(var(--s) * 28);

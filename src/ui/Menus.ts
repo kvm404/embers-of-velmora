@@ -126,6 +126,7 @@ export class Menus implements System {
       if (this.modals.isOpen('death')) this.modals.close('death');
     });
     ev.on('game:win', () => this.modals.open('win'));
+    ev.on('ui:modal', ({ open }) => { if (open) this.stopIntro(); });
     ev.on('item:pickup', ({ count }) => { this.stats.gathered += count; });
     ev.on('item:crafted', () => { this.stats.crafted++; });
     ev.on('creature:died', () => { this.stats.creatures++; });
@@ -266,7 +267,17 @@ export class Menus implements System {
     void this.intro.offsetWidth;
     this.intro.classList.add('play');
     const total = full ? 7600 : 2600;
-    window.setTimeout(() => { this.intro.className = 'tb-intro'; this.intro.innerHTML = ''; }, total);
+    window.clearTimeout(this.introTimer);
+    this.introTimer = window.setTimeout(() => this.stopIntro(), total);
+  }
+
+  private introTimer = 0;
+
+  /** Drop the intro card (it finished, or a panel/pause opened on top of it). */
+  private stopIntro(): void {
+    window.clearTimeout(this.introTimer);
+    this.intro.className = 'tb-intro';
+    this.intro.innerHTML = '';
   }
 
   // ─────────────────────────────────────────────────────────── pause
