@@ -3,6 +3,16 @@ import { Terrain } from './world/Terrain';
 import { BasicLighting } from './world/BasicLighting';
 import { PlayerController } from './player/PlayerController';
 import { CameraRig } from './player/CameraRig';
+import { ViewModel } from './player/ViewModel';
+import { Inventory } from './gameplay/Inventory';
+import { Survival } from './gameplay/Survival';
+import { Interaction } from './gameplay/Interaction';
+import { Crafting } from './gameplay/Crafting';
+import { Building } from './gameplay/Building';
+import { Quests } from './gameplay/Quests';
+import { Save } from './gameplay/Save';
+import { DevTools } from './gameplay/DevTools';
+import { Particles } from './fx/Particles';
 
 /**
  * System registration order matters: init() runs top-to-bottom and
@@ -17,9 +27,19 @@ export function registerSystems(game: Game): void {
   // ── player ─────────────────────────────────────────
   game.add(new PlayerController());
   game.add(new CameraRig());
+  game.add(new ViewModel());
   // ── gameplay ───────────────────────────────────────
+  game.add(new Inventory());
+  game.add(new Survival());
+  game.add(new Interaction());
+  game.add(new Crafting());
+  game.add(new Building());
+  game.add(new Quests());
+  game.add(new Save(game));
+  game.add(new DevTools());
   // ── creatures ──────────────────────────────────────
   // ── audio ──────────────────────────────────────────
   // ── ui ─────────────────────────────────────────────
   // ── fx ─────────────────────────────────────────────
+  game.add(new Particles());
 }

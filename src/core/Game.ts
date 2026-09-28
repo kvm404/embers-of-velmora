@@ -51,7 +51,11 @@ export interface SharedState {
     torchLit: boolean;
   };
   /** gameplay/Survival writes; 0..max. */
-  survival: { health: number; maxHealth: number; hunger: number; thirst: number; stamina: number; maxStamina: number };
+  survival: {
+    health: number; maxHealth: number; hunger: number; thirst: number; stamina: number; maxStamina: number;
+    /** Breath while underwater, 0..maxOxygen. */
+    oxygen: number; maxOxygen: number;
+  };
   /** gameplay/Inventory writes. Slots 0..5 are the hotbar. Emit 'inventory:changed' after edits. */
   inventory: { slots: Array<ItemStack | null>; selected: number };
   /** gameplay/Interaction writes: what the crosshair is on. */
@@ -123,7 +127,7 @@ export class Game {
         yaw: 0, pitch: 0, grounded: false, inWater: false, underwater: false,
         sprinting: false, alive: true, equipped: null, torchLit: false,
       },
-      survival: { health: 100, maxHealth: 100, hunger: 100, thirst: 100, stamina: 100, maxStamina: 100 },
+      survival: { health: 100, maxHealth: 100, hunger: 100, thirst: 100, stamina: 100, maxStamina: 100, oxygen: 100, maxOxygen: 100 },
       inventory: { slots: new Array(24).fill(null), selected: 0 },
       interaction: { label: null, action: null, hint: null, health: null },
       quest: { id: 'washed_ashore', title: 'Washed Ashore', objective: 'Look around the beach.', shards: 0, waypoint: null },

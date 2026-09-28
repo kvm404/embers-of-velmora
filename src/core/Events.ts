@@ -1,5 +1,6 @@
 import type { ItemId } from '../gameplay/Items';
 import type { SurfaceType } from '../world/types';
+import type { HitMaterial } from './Targets';
 
 /**
  * Every cross-system event lives here. Systems communicate through this bus
@@ -61,6 +62,24 @@ export interface GameEvents {
   'game:win': Record<string, never>;
   'game:saved': Record<string, never>;
   'ui:modal': { open: boolean };
+
+  // survival loop (gameplay/*, player/ViewModel)
+  /** A swing connected with a Target (after the hit was dispatched). ViewModel uses it for hit-pause. */
+  'player:hit': { kind: string; material: HitMaterial; damage: number; position: THREEVec };
+  /** Respawn point moved (campfire placed/rested at, shelter slept in). */
+  'respawn:set': { position: THREEVec; source: 'campfire' | 'shelter' | 'spawn' };
+  'player:oxygen': { low: boolean };
+  'torch:toggled': { lit: boolean };
+  'raft:board': { position: THREEVec };
+  'raft:disembark': { position: THREEVec };
+  'item:dropped': { item: ItemId; count: number; position: THREEVec };
+  'shard:collected': { id: string; total: number; position: THREEVec };
+  'beacon:lit': { position: THREEVec };
+  'rescue:ship': { position: THREEVec };
+  /** Fade the screen to black (to = 1) or back (to = 0). Rendered by ViewModel. */
+  'screen:fade': { to: number; seconds: number };
+  /** A save was loaded into the running game (or a new game was reset). */
+  'game:loaded': { fresh: boolean };
 }
 
 export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night';

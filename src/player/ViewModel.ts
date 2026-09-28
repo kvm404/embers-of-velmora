@@ -1,0 +1,617 @@
+import * as THREE from 'three';
+import { CopyPass, RenderPass } from 'postprocessing';
+import type { GameContext } from '../core/Game';
+import type { System } from '../core/System';
+import { ITEMS, type ItemId } from '../gameplay/Items';
+import { itemModel, paddleModel, glowTexture } from '../gameplay/Models';
+import { ParticlePool, emitInto } from '../fx/Particles';
+import type { Building } from '../gameplay/Building';
+import type { CameraRig } from './CameraRig';
+import { clamp, lerp } from '../utils/noise';
+
+/**
+ * First-person arms holding the equipped item.
+ *
+ * Rendered as a separate scene with its own camera (fixed FOV) through a second
+ * RenderPass inserted right after the main RenderPass. That pass clears depth
+ * only and does not blit depth, so the arms never clip into the world while
+ * effect passes still see the main scene's depth. Also draws the full-screen
+ * fade used by death/sleep (`screen:fade`).
+ */
+
+type Style = 'chop' | 'thrust' | 'punch' | 'swipe';
+
+interface Pose { px: number; py: number; pz: number; rx: number; ry: number; rz: number }
+interface Key extends Pose { t: number; ease: 'in' | 'out' | 'inout' }
+
+const REST: Pose = { px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0 };
+const k = (t: number, ease: Key['ease'], px: number, py: number, pz: number, rx: number, ry: number, rz: number): Key =>
+  ({ t, ease, px, py, pz, rx, ry, rz });
+
+/** Swing keyframes: anticipation → strike (impact ≈ 0.19 s) → follow-through → recover. */
+const SWINGS: Record<Style, Key[]> = {
+  chop: [
+    k(0, 'out', 0, 0, 0, 0, 0, 0),
+    k(0.13, 'out', 0.05, 0.1, 0.07, 0.95, -0.12, -0.35),
+    k(0.19, 'in', -0.08, -0.1, -0.15, -1.05, 0.14, 0.28),
+    k(0.3, 'out', -0.1, -0.15, -0.1, -1.3, 0.2, 0.36),
+    k(0.62, 'inout', 0, 0, 0, 0, 0, 0),
+  ],
+  thrust: [
+    k(0, 'out', 0, 0, 0, 0, 0, 0),
+    k(0.13, 'out', 0.02, 0.02, 0.13, 0.12, 0, -0.05),
+    k(0.19, 'in', -0.04, 0.03, -0.34, -0.06, 0.03, 0.02),
+    k(0.32, 'out', -0.04, 0.02, -0.36, -0.08, 0.03, 0.02),
+    k(0.7, 'inout', 0, 0, 0, 0, 0, 0),
+  ],
+  punch: [
+    k(0, 'out', 0, 0, 0, 0, 0, 0),
+    k(0.07, 'out', 0.03, -0.02, 0.06, 0.1, 0, -0.1),
+    k(0.12, 'in', -0.12, 0.06, -0.3, -0.25, 0.2, 0.3),
+    k(0.2, 'out', -0.11, 0.05, -0.27, -0.2, 0.18, 0.3),
+    k(0.45, 'inout', 0, 0, 0, 0, 0, 0),
+  ],
+  swipe: [
+    k(0, 'out', 0, 0, 0, 0, 0, 0),
+    k(0.13, 'out', 0.12, 0.06, 0.04, 0.3, -0.5, -0.5),
+    k(0.19, 'in', -0.16, -0.02, -0.14, -0.3, 0.55, 0.6),
+    k(0.3, 'out', -0.2, -0.05, -0.1, -0.4, 0.65, 0.7),
+    k(0.6, 'inout', 0, 0, 0, 0, 0, 0),
+  ],
+};
+
+const ease = (t: number, e: Key['ease']) =>
+  e === 'in' ? t * t * t : e === 'out' ? 1 - Math.pow(1 - t, 3) : t * t * (3 - 2 * t);
+
+function sampleKeys(keys: Key[], t: number, out: Pose): boolean {
+  const last = keys[keys.length - 1];
+  if (t >= last.t) { Object.assign(out, REST); return false; }
+  for (let i = 1; i < keys.length; i++) {
+    const b = keys[i];
+    if (t <= b.t) {
+      const a = keys[i - 1];
+      const f = ease((t - a.t) / (b.t - a.t), b.ease);
+      out.px = lerp(a.px, b.px, f); out.py = lerp(a.py, b.py, f); out.pz = lerp(a.pz, b.pz, f);
+      out.rx = lerp(a.rx, b.rx, f); out.ry = lerp(a.ry, b.ry, f); out.rz = lerp(a.rz, b.rz, f);
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Where each kind of item sits in the fist (socket space). */
+function holdFor(id: ItemId): { p: [number, number, number]; r: [number, number, number]; s: number } {
+  switch (id) {
+    case 'stone_axe': return { p: [0, 0, 0], r: [-0.25, 0, 0.05], s: 1 };
+    case 'spear': return { p: [0, 0, 0], r: [-1.25, 0.05, 0.08], s: 1 };
+    case 'torch': return { p: [0, -0.07, 0], r: [-0.72, 0.1, 0.22], s: 1 };
+    case 'water_flask': case 'water_flask_full': return { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0], s: 1 };
+    case 'sun_shard': return { p: [0, 0.05, -0.02], r: [0.3, 0.5, 0], s: 0.5 };
+    case 'coconut': return { p: [0, 0.05, -0.03], r: [0.2, 0.4, 0], s: 0.62 };
+    case 'raw_fish': case 'cooked_fish': return { p: [0.02, 0.05, -0.03], r: [0.2, 1.4, 0.3], s: 1 };
+    case 'wood': return { p: [0, 0.02, -0.02], r: [0.3, 0, 1.2], s: 1 };
+    default: return { p: [0, 0.055, -0.025], r: [0.2, 0.4, 0], s: 1 };
+  }
+}
+
+const SKIN = 0xc98f6a;
+
+export class ViewModel implements System {
+  readonly name = 'viewmodel';
+  private ctx!: GameContext;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(56, 1, 0.01, 20);
+  private pass!: RenderPass;
+  /** Blits the frame to screen when no effect pass follows ours (a RenderPass can't be last). */
+  private copy = new CopyPass();
+  private rig = new THREE.Group();
+  private armR = new THREE.Group();
+  private armL = new THREE.Group();
+  private socket = new THREE.Group();
+  private twoHand = new THREE.Group();
+  private held: THREE.Object3D | null = null;
+  private heldId: ItemId | null = null;
+  private pendingId: ItemId | null = null;
+  private paddle!: THREE.Group;
+  private flameAnchor: THREE.Object3D | null = null;
+  // lights
+  private hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4632, 1);
+  private sun = new THREE.DirectionalLight(0xfff1d6, 2);
+  private torchLightVm = new THREE.PointLight(0xff9a40, 0, 3, 1.5);
+  private fireLightVm = new THREE.PointLight(0xff8a3c, 0, 14, 1.6);
+  private torchLight = new THREE.PointLight(0xff9a48, 0, 16, 1.5);
+  private flamePool = new ParticlePool(500, true);
+  private flameCore!: THREE.Sprite;
+  // fade
+  private fade!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private fadeFrom = 0;
+  private fadeTo = 0;
+  private fadeT = 1;
+  private fadeDur = 1;
+  // animation state
+  private swing: { style: Style; t: number } | null = null;
+  private hitPause = 0;
+  private use: { kind: 'eat' | 'drink'; t: number } | null = null;
+  private equipT = 1; // 0..1 raise progress; <0 while lowering
+  private equipLowering = false;
+  private bobPhase = 0;
+  private bobAmp = 0;
+  private sway = new THREE.Vector2();
+  private sprintT = 0;
+  private swimT = 0;
+  private land = 0;
+  private jolt = 0;
+  private paddleT = 0;
+  private time = 0;
+  private readonly pose: Pose = { ...REST };
+  private readonly v = new THREE.Vector3();
+  private readonly v2 = new THREE.Vector3();
+  private readonly qInv = new THREE.Quaternion();
+  private readonly size = new THREE.Vector2();
+  private readonly baseR = { p: new THREE.Vector3(0.2, -0.185, -0.42), r: new THREE.Euler(0.36, 0.26, 0.1) };
+  private readonly baseL = { p: new THREE.Vector3(-0.21, -0.2, -0.43), r: new THREE.Euler(0.4, -0.28, -0.1) };
+
+  init(ctx: GameContext): void {
+    this.ctx = ctx;
+    this.scene.name = 'viewmodel';
+    this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.torchLightVm, this.fireLightVm);
+    this.scene.add(this.rig);
+    ctx.scene.add(this.torchLight);
+    this.torchLight.castShadow = false;
+
+    this.buildArm(this.armR, 1);
+    this.buildArm(this.armL, -1);
+    this.armR.add(this.socket);
+    this.rig.add(this.armR, this.armL, this.twoHand);
+    this.paddle = paddleModel();
+    this.paddle.visible = false;
+    this.rig.add(this.paddle);
+    this.twoHand.position.set(0, -0.2, -0.42);
+
+    // Torch flame: a small particle pool in a world-aligned frame + a glowing core.
+    this.flamePool.points.renderOrder = 5;
+    this.scene.add(this.flamePool.points);
+    this.flameCore = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTexture(), color: 0xffb35a, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+    }));
+    this.flameCore.scale.setScalar(0.12);
+    this.flameCore.visible = false;
+    this.scene.add(this.flameCore);
+
+    // Full-screen fade (clip-space quad).
+    this.fade = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: { uAlpha: { value: 0 } },
+        vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform float uAlpha; void main(){ gl_FragColor = vec4(0.0, 0.0, 0.0, uAlpha); }',
+        transparent: true, depthTest: false, depthWrite: false,
+      }),
+    );
+    this.fade.frustumCulled = false;
+    this.fade.renderOrder = 10000;
+    this.fade.visible = false;
+    this.scene.add(this.fade);
+
+    // Render pass: after the main scene, before effects.
+    this.pass = new RenderPass(this.scene, this.camera);
+    this.pass.clearPass.setClearFlags(false, true, false);
+    this.pass.needsDepthBlit = false;
+    this.pass.skipShadowMapUpdate = true;
+    this.ensurePass();
+
+    const ev = ctx.events;
+    ev.on('item:equipped', ({ item }) => this.onEquip(item));
+    ev.on('player:swing', ({ item }) => this.startSwing(item));
+    ev.on('player:hit', () => {
+      this.hitPause = 0.075;
+      ctx.get<CameraRig>('cameraRig')?.addShake(0.12);
+    });
+    ev.on('player:eat', () => { this.use = { kind: 'eat', t: 0 }; });
+    ev.on('player:drink', () => { this.use = { kind: this.heldId?.startsWith('water_flask') ? 'drink' : 'eat', t: 0 }; });
+    ev.on('player:land', ({ velocity }) => { this.land = Math.min(0.08, velocity * 0.006); });
+    ev.on('player:damaged', ({ amount }) => { this.jolt = Math.min(1, amount / 20); });
+    ev.on('screen:fade', ({ to, seconds }) => this.fadeScreen(to, seconds));
+    ev.on('player:underwater', ({ value }) => {
+      if (value && ctx.state.player.torchLit) {
+        this.setTorch(false);
+        ev.emit('toast', { text: 'Your torch hissed out.', kind: 'warn' });
+      }
+    });
+    this.onEquip(ctx.state.player.equipped);
+  }
+
+  /**
+   * Keep our pass directly after the main RenderPass (PostFX may rebuild the
+   * chain). Both RenderPasses draw into the composer's input buffer, so when
+   * nothing follows ours a CopyPass is appended to present the frame.
+   */
+  private ensurePass(): void {
+    const composer = this.ctx.engine.composer;
+    const passes = (composer as unknown as { passes: unknown[] }).passes;
+    const main = passes.indexOf(this.ctx.engine.renderPass);
+    const mine = passes.indexOf(this.pass);
+    if (main < 0 || mine !== main + 1) {
+      if (mine >= 0) composer.removePass(this.pass);
+      const idx = passes.indexOf(this.ctx.engine.renderPass);
+      composer.addPass(this.pass, idx >= 0 ? idx + 1 : 0);
+    }
+    const at = passes.indexOf(this.pass);
+    const copyAt = passes.indexOf(this.copy);
+    const othersAfter = passes.length - 1 - at - (copyAt > at ? 1 : 0);
+    if (othersAfter > 0 && copyAt >= 0) composer.removePass(this.copy);
+    else if (othersAfter === 0 && copyAt !== passes.length - 1) {
+      if (copyAt >= 0) composer.removePass(this.copy);
+      composer.addPass(this.copy);
+    }
+  }
+
+  fadeScreen(to: number, seconds: number): void {
+    this.fadeFrom = this.fade.material.uniforms.uAlpha.value as number;
+    this.fadeTo = clamp(to, 0, 1);
+    this.fadeDur = Math.max(0.01, seconds);
+    this.fadeT = 0;
+  }
+
+  // ── model building ────────────────────────────────────────────────────────
+  private buildArm(arm: THREE.Group, side: 1 | -1): void {
+    const skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.62, emissive: 0x3a1408, emissiveIntensity: 0.18 });
+    const skinDark = new THREE.MeshStandardMaterial({ color: 0xb87a58, roughness: 0.7, flatShading: true, emissive: 0x3a1408, emissiveIntensity: 0.15 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x6f8190, roughness: 0.95, flatShading: true });
+    const fist = new THREE.Group();
+    // Palm/back of hand: a softened box.
+    const palmGeo = new THREE.BoxGeometry(0.068, 0.086, 0.074, 2, 2, 2);
+    const pp = palmGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pp.count; i++) {
+      const x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i);
+      const r = 1 - 0.18 * (Math.abs(x) / 0.034) * (Math.abs(z) / 0.037);
+      pp.setXYZ(i, x * r, y, z * (1 - 0.1 * Math.abs(y) / 0.043));
+    }
+    palmGeo.computeVertexNormals();
+    const palm = new THREE.Mesh(palmGeo, skin);
+    palm.position.set(side * 0.012, -0.002, 0.018);
+    fist.add(palm);
+    // Curled fingers wrapped around the grip (in front, -Z).
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.0115, 0.034, 3, 7), skin);
+      f.rotation.z = Math.PI / 2;
+      f.position.set(-side * 0.004, 0.031 - i * 0.0205, -0.024 - Math.abs(i - 1.5) * 0.002);
+      f.scale.set(1, 1 - i * 0.05, 1);
+      fist.add(f);
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 6, 4), skinDark);
+      knuckle.position.set(side * 0.027, 0.031 - i * 0.0205, -0.012);
+      fist.add(knuckle);
+    }
+    // Thumb over the top.
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.036, 3, 7), skin);
+    thumb.position.set(-side * 0.018, 0.043, -0.006);
+    thumb.rotation.set(0.2, 0, side * 1.25);
+    fist.add(thumb);
+    arm.add(fist);
+    // Wrist + forearm (toward the elbow at +Z, slightly down).
+    const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.031, 0.06, 10), skin);
+    wrist.rotation.x = Math.PI / 2;
+    wrist.position.set(side * 0.012, -0.004, 0.078);
+    arm.add(wrist);
+    const foreGeo = new THREE.CylinderGeometry(0.031, 0.045, 0.3, 11, 3);
+    const fp = foreGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < fp.count; i++) {
+      const y = fp.getY(i);
+      const bulge = 1 + 0.12 * Math.exp(-Math.pow((y + 0.06) / 0.08, 2));
+      fp.setX(i, fp.getX(i) * bulge * 1.08);
+      fp.setZ(i, fp.getZ(i) * bulge * 0.92);
+    }
+    foreGeo.computeVertexNormals();
+    const fore = new THREE.Mesh(foreGeo, skin);
+    fore.rotation.x = Math.PI / 2;
+    fore.position.set(side * 0.012, -0.008, 0.25);
+    arm.add(fore);
+    // Rolled, torn linen sleeve at the elbow.
+    const sleeveGeo = new THREE.CylinderGeometry(0.058, 0.062, 0.2, 10, 2, true);
+    const sp = sleeveGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < sp.count; i++) {
+      const y = sp.getY(i);
+      if (y > 0.05) sp.setY(i, y - Math.abs(Math.sin(i * 2.7)) * 0.03);
+    }
+    sleeveGeo.computeVertexNormals();
+    cloth.side = THREE.DoubleSide;
+    const sleeve = new THREE.Mesh(sleeveGeo, cloth);
+    sleeve.rotation.x = Math.PI / 2;
+    sleeve.position.set(side * 0.012, -0.008, 0.46);
+    arm.add(sleeve);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.057, 0.013, 5, 12), cloth);
+    cuff.position.set(side * 0.012, -0.008, 0.37);
+    arm.add(cuff);
+    // Socket: the grip axis runs vertically through the fist.
+    if (side === 1) this.socket.position.set(0, 0, -0.004);
+  }
+
+  private onEquip(item: ItemId | null): void {
+    if (item === this.heldId && this.held) return;
+    this.pendingId = item;
+    if (!this.held && this.heldId === null && item === null) {
+      this.applyItem(null);
+      return;
+    }
+    // Lower, swap at the bottom, raise.
+    this.equipLowering = true;
+  }
+
+  private applyItem(item: ItemId | null): void {
+    if (this.held) {
+      this.held.removeFromParent();
+      this.held = null;
+    }
+    this.heldId = item;
+    this.flameAnchor = null;
+    const { state } = this.ctx;
+    if (item) {
+      const m = itemModel(item);
+      m.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+      const def = ITEMS[item];
+      if (def.category === 'placeable') {
+        m.scale.setScalar(1.25);
+        this.twoHand.add(m);
+      } else {
+        const h = holdFor(item);
+        m.position.set(...h.p);
+        m.rotation.set(...h.r);
+        m.scale.setScalar(h.s);
+        this.socket.add(m);
+      }
+      this.held = m;
+      this.flameAnchor = m.getObjectByName('flame') ?? null;
+    }
+    const wasLit = state.player.torchLit;
+    if (item === 'torch') this.setTorch(!state.player.underwater);
+    else if (wasLit) this.setTorch(false);
+  }
+
+  setTorch(lit: boolean): void {
+    const p = this.ctx.state.player;
+    if (lit && this.heldId !== 'torch') return;
+    if (p.torchLit === lit) return;
+    p.torchLit = lit;
+    this.ctx.events.emit('torch:toggled', { lit });
+  }
+
+  private startSwing(item: ItemId | null): void {
+    const style: Style = item === 'spear' ? 'thrust' : item === 'torch' ? 'swipe' : item && ITEMS[item].tool ? 'chop' : 'punch';
+    this.swing = { style, t: 0 };
+  }
+
+  // ── per frame ─────────────────────────────────────────────────────────────
+  update(): void {
+    const { state, input } = this.ctx;
+    // Torch toggle (F). If the torch is in the hotbar but not in hand, equip it.
+    if (!state.paused && state.started && state.player.alive && input.enabled && input.wasPressed('torch')) {
+      if (this.heldId === 'torch') {
+        if (state.player.underwater) this.ctx.events.emit('toast', { text: 'It won\'t light underwater.', kind: 'warn' });
+        else this.setTorch(!state.player.torchLit);
+      } else {
+        const idx = state.inventory.slots.findIndex((s, i) => i < 6 && s?.item === 'torch');
+        if (idx >= 0) this.ctx.events.emit('ui:selectSlot', { index: idx });
+        else if (state.inventory.slots.some((s) => s?.item === 'torch')) this.ctx.events.emit('toast', { text: 'Move your torch to the hotbar to use it.', kind: 'info' });
+      }
+    }
+  }
+
+  lateUpdate(dt: number): void {
+    const { state, camera, input } = this.ctx;
+    this.ensurePass();
+    this.time += dt;
+    const t = this.time;
+    const paused = state.paused;
+    const p = state.player;
+
+    // Camera follows the main camera's aspect; its transform stays at the origin.
+    if (this.camera.aspect !== camera.aspect) {
+      this.camera.aspect = camera.aspect;
+      this.camera.updateProjectionMatrix();
+    }
+    this.updateFade(dt);
+
+    const building = this.ctx.get<Building>('building');
+    const aboard = !!building?.aboard;
+    const show = state.started && p.alive;
+    this.rig.visible = show;
+    if (!show) {
+      this.torchLight.intensity = 0;
+      this.flameCore.visible = false;
+      return;
+    }
+    const adt = paused ? 0 : dt;
+
+    // Equip transition.
+    if (this.equipLowering) {
+      this.equipT -= adt / 0.14;
+      if (this.equipT <= 0) {
+        this.equipT = 0;
+        this.equipLowering = false;
+        this.use = null;
+        this.swing = null;
+        this.applyItem(this.pendingId);
+      }
+    } else if (this.equipT < 1) this.equipT = Math.min(1, this.equipT + adt / 0.24);
+    const eq = ease(this.equipT, 'out');
+
+    // Locomotion.
+    const hs = Math.hypot(p.velocity.x, p.velocity.z);
+    const moving = (p.grounded || p.inWater) && hs > 0.4 && !aboard;
+    this.bobPhase += adt * (p.sprinting ? 12.5 : 9) * (moving ? 1 : 0);
+    this.bobAmp = lerp(this.bobAmp, moving ? Math.min(1, hs / 5) : 0, 1 - Math.exp(-adt * 7));
+    this.sprintT = lerp(this.sprintT, p.sprinting && !this.swing ? 1 : 0, 1 - Math.exp(-adt * 8));
+    this.swimT = lerp(this.swimT, p.inWater ? 1 : 0, 1 - Math.exp(-adt * 5));
+    this.land = lerp(this.land, 0, 1 - Math.exp(-adt * 10));
+    this.jolt = Math.max(0, this.jolt - adt * 4);
+    // Look sway (lags behind the mouse).
+    const tx = clamp(-input.mouseDX * 0.0011, -0.09, 0.09);
+    const ty = clamp(-input.mouseDY * 0.0011, -0.07, 0.07);
+    this.sway.x = lerp(this.sway.x, paused ? 0 : tx, 1 - Math.exp(-adt * 10));
+    this.sway.y = lerp(this.sway.y, paused ? 0 : ty, 1 - Math.exp(-adt * 10));
+
+    const breathe = Math.sin(t * 1.7);
+    const bx = Math.sin(this.bobPhase * 0.5) * 0.013 * this.bobAmp;
+    const by = -Math.abs(Math.cos(this.bobPhase * 0.5)) * 0.016 * this.bobAmp;
+    this.rig.position.set(bx + this.sway.x * 0.25, by + breathe * 0.0035 - this.land - (1 - eq) * 0.32 - this.swimT * 0.12, 0);
+    this.rig.rotation.set(this.sway.y + (1 - eq) * 0.45 + this.jolt * 0.08 * Math.sin(t * 40), this.sway.x, bx * 0.8);
+
+    // Swing (with hit-pause).
+    const pose = this.pose;
+    Object.assign(pose, REST);
+    if (this.swing) {
+      if (this.hitPause > 0) this.hitPause -= adt;
+      else this.swing.t += adt;
+      if (!sampleKeys(SWINGS[this.swing.style], this.swing.t, pose)) this.swing = null;
+    }
+    // Eat / drink: bring to the mouth, chew/tilt, lower.
+    if (this.use) {
+      this.use.t += adt;
+      const u = this.use.t;
+      const dur = 1.1;
+      const up = u < 0.28 ? ease(u / 0.28, 'out') : u > 0.85 ? 1 - ease((u - 0.85) / 0.25, 'inout') : 1;
+      const drink = this.use.kind === 'drink';
+      pose.px += -0.15 * up;
+      pose.py += (drink ? 0.15 : 0.11) * up;
+      pose.pz += 0.2 * up;
+      pose.rx += (drink ? 1.25 : 0.55) * up;
+      pose.rz += (drink ? 0.3 : 0.5) * up;
+      if (!drink && u > 0.3 && u < 0.85) pose.py += Math.abs(Math.sin((u - 0.3) * 18)) * 0.012;
+      if (this.held && !drink) {
+        const s = u > 0.45 && u < 0.85 ? Math.max(0.35, 1 - (u - 0.45) * 1.6) : 1;
+        this.held.scale.setScalar(s * (ITEMS[this.heldId!]?.category === 'placeable' ? 1.25 : 1));
+      }
+      if (u >= dur) {
+        this.use = null;
+        if (this.held) this.held.scale.setScalar(ITEMS[this.heldId!]?.category === 'placeable' ? 1.25 : 1);
+      }
+    }
+    // Sprint & swim poses.
+    pose.rx += this.sprintT * 0.3 + this.swimT * 0.2;
+    pose.rz += this.sprintT * 0.25;
+    pose.py -= this.sprintT * 0.03;
+    pose.px += Math.sin(this.bobPhase) * 0.012 * this.sprintT;
+    pose.rx += breathe * 0.012;
+
+    const placeable = !!this.heldId && ITEMS[this.heldId].category === 'placeable';
+    const fists = this.heldId === null;
+
+    // Right arm.
+    const R = this.armR, bR = this.baseR;
+    R.visible = !aboard;
+    R.position.set(bR.p.x + pose.px, bR.p.y + pose.py, bR.p.z + pose.pz);
+    R.rotation.set(bR.r.x + pose.rx, bR.r.y + pose.ry, bR.r.z + pose.rz);
+    this.socket.visible = !placeable;
+
+    // Left arm: up for fists, placeables and the paddle, otherwise tucked away.
+    const L = this.armL, bL = this.baseL;
+    const leftUp = fists || placeable || aboard;
+    L.visible = leftUp;
+    if (leftUp) {
+      const lb = fists ? Math.sin(this.bobPhase * 0.5 + 1.2) * 0.01 * this.bobAmp : 0;
+      L.position.set(bL.p.x + (placeable ? 0.06 : 0), bL.p.y + lb + (placeable ? 0.04 : 0), bL.p.z);
+      L.rotation.set(bL.r.x, bL.r.y + (placeable ? 0.5 : 0), bL.r.z);
+      if (placeable) {
+        R.position.x -= 0.06; R.position.y += 0.04;
+        R.rotation.y -= 0.5;
+      }
+    }
+    this.twoHand.visible = placeable;
+    this.twoHand.position.set(0, -0.2 + pose.py * 0.5, -0.42 + pose.pz * 0.5);
+    this.twoHand.rotation.set(0.3 + pose.rx * 0.3, 0.2, 0);
+
+    // Paddle on the raft.
+    this.paddle.visible = aboard;
+    if (aboard) {
+      const vel = building!.aboard!.vel!;
+      const spd = vel.length();
+      this.paddleT += adt * (0.6 + spd * 0.5);
+      const stroke = Math.sin(this.paddleT * 2.2) * Math.min(1, spd / 2);
+      this.paddle.position.set(0.1 + stroke * 0.05, -0.22 + Math.abs(stroke) * 0.04, -0.5 - stroke * 0.1);
+      this.paddle.rotation.set(0.5 + stroke * 0.5, 0, -0.55);
+      L.position.set(-0.03 + stroke * 0.03, -0.08 + stroke * 0.04, -0.52 - stroke * 0.05);
+      L.rotation.set(0.9 + stroke * 0.3, -0.3, 0.4);
+      R.visible = true;
+      this.socket.visible = false;
+      R.position.set(0.14 + stroke * 0.06, -0.36 - stroke * 0.03, -0.46 + stroke * 0.08);
+      R.rotation.set(0.6 + stroke * 0.3, 0.2, 0.3);
+    }
+
+    this.updateLighting();
+    this.updateTorch(dt);
+  }
+
+  private updateFade(dt: number): void {
+    const u = this.fade.material.uniforms.uAlpha;
+    if (this.fadeT < 1) {
+      this.fadeT = Math.min(1, this.fadeT + dt / this.fadeDur);
+      u.value = lerp(this.fadeFrom, this.fadeTo, ease(this.fadeT, 'inout'));
+    }
+    this.fade.visible = (u.value as number) > 0.001;
+  }
+
+  private updateLighting(): void {
+    const { state, camera, scene } = this.ctx;
+    const tm = state.time;
+    this.qInv.copy(camera.quaternion).invert();
+    const day = tm.daylight;
+    this.hemi.intensity = 0.28 + 0.9 * day;
+    this.hemi.color.setRGB(lerp(0.45, 0.82, day), lerp(0.55, 0.9, day), lerp(0.85, 1, day));
+    const sunUp = tm.sunDirection.y > -0.05;
+    const dir = sunUp ? tm.sunDirection : tm.moonDirection;
+    this.sun.position.copy(dir).applyQuaternion(this.qInv).multiplyScalar(5);
+    this.sun.intensity = sunUp ? 2.4 * clamp(tm.sunDirection.y * 3 + 0.2, 0, 1) : 0.25;
+    this.sun.color.set(sunUp ? 0xfff1d6 : 0x9fb6ff);
+    if (scene.environment !== this.scene.environment) this.scene.environment = scene.environment;
+
+    // Nearest campfire lights the hands too.
+    let best = Infinity;
+    const pp = state.player.position;
+    for (const c of state.campfires) {
+      const d = (c.x - pp.x) ** 2 + (c.y - pp.y) ** 2 + (c.z - pp.z) ** 2;
+      if (d < best) { best = d; this.v.set(c.x, c.y + 0.7, c.z); }
+    }
+    if (best < 14 * 14) {
+      this.fireLightVm.position.copy(this.v).sub(camera.position).applyQuaternion(this.qInv);
+      this.fireLightVm.intensity = 14 * (0.85 + Math.sin(this.time * 13) * 0.08 + Math.random() * 0.07);
+    } else this.fireLightVm.intensity = 0;
+  }
+
+  private updateTorch(dt: number): void {
+    const { state, camera, renderer } = this.ctx;
+    const lit = state.player.torchLit && !!this.flameAnchor && this.held?.visible !== false;
+    this.flameCore.visible = lit;
+    this.flamePool.setTime(this.time);
+    if (!lit || !this.flameAnchor) {
+      this.torchLight.intensity = 0;
+      this.torchLightVm.intensity = 0;
+      this.flamePool.flush();
+      return;
+    }
+    // Anchor in view space (the vm camera sits at the origin with identity rotation).
+    this.rig.updateMatrixWorld(true);
+    this.flameAnchor.getWorldPosition(this.v);
+    const flick = 0.85 + Math.sin(this.time * 17) * 0.06 + Math.sin(this.time * 29 + 1) * 0.05 + Math.random() * 0.06;
+    this.flameCore.position.copy(this.v);
+    this.flameCore.scale.setScalar(0.1 * flick);
+    this.torchLightVm.position.copy(this.v).add(this.v2.set(0, 0.05, 0));
+    this.torchLightVm.intensity = 1.6 * flick;
+    // The particle frame is world-aligned so flames rise "up" as you look around.
+    this.flamePool.points.quaternion.copy(this.qInv);
+    this.v2.copy(this.v).applyQuaternion(camera.quaternion);
+    if (!state.paused) emitInto(this.flamePool, 'torchFire', this.v2, Math.random() < dt * 90 ? 2 : 1, { scale: 0.9 });
+    this.flamePool.flush();
+    renderer.getDrawingBufferSize(this.size);
+    this.flamePool.material.uniforms.uScale.value = this.size.y / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
+    // World light at the same spot.
+    this.torchLight.position.copy(camera.position).add(this.v2);
+    this.torchLight.intensity = 9 * flick;
+  }
+
+  dispose(): void {
+    this.ctx.engine.composer.removePass(this.pass);
+    this.ctx.engine.composer.removePass(this.copy);
+    this.flamePool.dispose();
+  }
+}
+
