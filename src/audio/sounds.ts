@@ -775,3 +775,123 @@ export function firePop(v: Vox): void {
   grit(v, t + 0.01, 0.15, 6, 4000, 1, 0.3, 0.001, 0.004);
 }
 
+
+// ── survival-loop additions ──────────────────────────────────────────────────
+
+/** Tool on metal (ship fittings, the beacon socket): inharmonic clang. */
+export function metalHit(v: Vox): void {
+  const t = v.t;
+  trim(v, 0.8);
+  burst(v, t, 'white', 'highpass', 4000, 0.7, 0.0003, 0.01, 0.4);
+  const b = jit(620, 0.1);
+  modes(v, t, [b, b * 2.76, b * 5.4, b * 8.93, b * 13.3], [0.9, 0.6, 0.35, 0.2, 0.12], [0.12, 0.09, 0.06, 0.04, 0.02], 1);
+  thump(v, t, 140, 90, 0.08, 0.2);
+}
+
+/** Impact sound for a connected swing, by material. */
+export function hitMaterial(v: Vox, material: string, kind: string): void {
+  if (material === 'metal') metalHit(v);
+  else if (material === 'none') burst(v, v.t, 'pink', 'bandpass', 900, 1, 0.001, 0.05, 0.15);
+  else harvestHit(v, material, kind);
+}
+
+/** Flint strike, then the pitch-soaked rag catching: a soft whoomph. */
+export function torchIgnite(v: Vox): void {
+  const t = v.t;
+  burst(v, t, 'white', 'bandpass', jit(4200, 0.1), 3, 0.0003, 0.02, 0.35);
+  burst(v, t + 0.12, 'white', 'bandpass', jit(4800, 0.1), 3, 0.0003, 0.015, 0.25);
+  const f = v.filter('bandpass', 300, 0.8);
+  sweep(f.frequency, t + 0.18, 250, 1400, 0.35);
+  v.chain(v.noise('pink', t + 0.18, 0.9), f, v.ahr(t + 0.18, 0.12, 0.08, 0.45, 0.4), v.out);
+  thump(v, t + 0.2, 70, 40, 0.3, 0.2);
+  grit(v, t + 0.3, 0.6, 14, 3000, 0.8, 0.25, 0.002, 0.006, (u) => 1 - u);
+}
+
+/** Torch put out: a short hiss and a puff. */
+export function torchSnuff(v: Vox): void {
+  const t = v.t;
+  const f = v.filter('highpass', 2500, 0.7);
+  v.chain(v.noise('white', t, 0.6), f, v.ahr(t, 0.01, 0.05, 0.4, 0.18), v.out);
+  burst(v, t, 'pink', 'lowpass', 500, 0.7, 0.01, 0.15, 0.25);
+}
+
+/** Stepping onto the raft: lashed logs knock, creak and settle in the water. */
+export function raftBoard(v: Vox): void {
+  const t = v.t;
+  const b = jit(150, 0.08);
+  modes(v, t, [b, b * 2.3, b * 3.9], [0.22, 0.14, 0.08], [0.25, 0.14, 0.07], 1);
+  modes(v, t + 0.09, [b * 1.2, b * 2.7], [0.15, 0.09], [0.12, 0.06], 1);
+  thump(v, t, 80, 45, 0.25, 0.35);
+  raftCreak(v, t + 0.2, 0.2);
+  raftLap(v, t + 0.15, 0.35);
+}
+
+/** Wading off the raft: splash plus a last knock of the logs. */
+export function raftDisembark(v: Vox): void {
+  const t = v.t;
+  burst(v, t, 'white', 'bandpass', 1300, 0.8, 0.01, 0.25, 0.4);
+  burst(v, t, 'pink', 'lowpass', 500, 0.7, 0.02, 0.3, 0.3);
+  bubbles(v, t + 0.03, 3, 0.2, 500, 1200, 0.05);
+  const b = jit(170, 0.08);
+  modes(v, t + 0.1, [b, b * 2.3], [0.15, 0.09], [0.14, 0.06], 1);
+}
+
+/** Lashing rope creaking under load. */
+export function raftCreak(v: Vox, at = v.t, peak = 0.15): void {
+  const dur = rr(0.35, 0.7);
+  const rate = rr(30, 55);
+  const saw = v.osc('sawtooth', rate, at, dur + 0.1);
+  saw.frequency.setValueCurveAtTime(wanderCurve(12, rate, 0.4, 0.6), at, dur);
+  const bp = v.filter('bandpass', jit(700, 0.2), 5);
+  v.chain(saw, bp, v.ahr(at, dur * 0.3, dur * 0.3, dur * 0.4, peak), v.out);
+}
+
+/** Water slapping against the logs. */
+export function raftLap(v: Vox, at = v.t, peak = 0.25): void {
+  const f = v.filter('bandpass', jit(700, 0.2), 1.2);
+  sweep(f.frequency, at, jit(500, 0.2), jit(1300, 0.2), 0.12);
+  v.chain(v.noise('pink', at, 0.5), f, v.ahr(at, 0.02, 0.04, 0.3, peak), v.out);
+  if (chance(0.5)) bubbles(v, at + 0.05, 2, 0.15, 500, 1100, 0.03);
+}
+
+/** Something set down on the ground. */
+export function itemDrop(v: Vox, item: string): void {
+  const t = v.t;
+  const hard = /stone|flint|axe|spear|shard/.test(item);
+  const soft = /leaf|fiber|berries|fish|crab|meat/.test(item);
+  if (hard) {
+    const b = jit(900, 0.15);
+    modes(v, t, [b, b * 1.7], [0.05, 0.03], [0.08, 0.04], 1);
+    burst(v, t, 'white', 'highpass', 3000, 0.7, 0.0003, 0.01, 0.3);
+  }
+  thump(v, t, soft ? 120 : 95, 55, 0.1, soft ? 0.12 : 0.25);
+  grit(v, t, 0.1, soft ? 10 : 5, soft ? 3500 : 1800, 0.8, 0.3);
+}
+
+/**
+ * The beacon catching: a deep boom, flame rushing up the pillar (a rising
+ * whoosh), a roaring bloom and a shower of crackles.
+ */
+export function beaconIgnite(v: Vox): void {
+  const t = v.t;
+  trim(v, 0.8);
+  thump(v, t, 55, 28, 1.8, 0.6);
+  const lp = v.filter('lowpass', 200, 0.7);
+  sweep(lp.frequency, t, 200, 1200, 1.2);
+  v.chain(v.noise('brown', t, 6), lp, v.ahr(t, 0.4, 1.2, 3.5, 0.55), v.out);
+  const w = v.filter('bandpass', 300, 1.1);
+  sweep(w.frequency, t + 0.1, 250, 3800, 1.6);
+  v.chain(v.noise('pink', t + 0.1, 3), w, v.ahr(t + 0.1, 1.2, 0.2, 1.2, 0.4), v.out);
+  const hiss = v.filter('highpass', 5000, 0.7);
+  v.chain(v.noise('white', t + 0.8, 3), hiss, v.ahr(t + 0.8, 0.5, 0.5, 1.8, 0.07), v.out);
+  grit(v, t + 0.6, 3.5, 90, 3200, 0.7, 0.4, 0.002, 0.008, (u) => Math.pow(1 - u, 1.5));
+  thump(v, t + 1.3, 70, 35, 1.0, 0.3);
+}
+
+/** One heartbeat ("lub-dub"), felt more than heard. */
+export function heartbeat(v: Vox, k = 1): void {
+  const t = v.t;
+  thump(v, t, 62, 40, 0.18, 0.45 * k);
+  thump(v, t + 0.22, 55, 36, 0.2, 0.32 * k);
+  burst(v, t, 'brown', 'lowpass', 140, 0.7, 0.004, 0.1, 0.15 * k);
+}
