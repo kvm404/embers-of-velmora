@@ -240,3 +240,37 @@ export class InstanceLayer {
     return best;
   }
 }
+
+/** Tracks the camera for InstanceLayer culling; `update()` reports whether layers should refresh. */
+export class CullTracker {
+  readonly view: CullView = { x: 0, z: 0, fx: 0, fz: -1, cosHalf: -2, keepRadius: 32 };
+  readonly position = new THREE.Vector3();
+  private readonly fwd = new THREE.Vector3();
+  private lx = 1e9;
+  private lz = 1e9;
+  private lfx = 0;
+  private lfz = 0;
+
+  update(camera: THREE.PerspectiveCamera): boolean {
+    camera.getWorldPosition(this.position);
+    camera.getWorldDirection(this.fwd);
+    const v = this.view;
+    v.x = this.position.x;
+    v.z = this.position.z;
+    const hl = Math.hypot(this.fwd.x, this.fwd.z);
+    if (hl > 0.35) {
+      v.fx = this.fwd.x / hl;
+      v.fz = this.fwd.z / hl;
+      const vfov = THREE.MathUtils.degToRad(camera.fov);
+      const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+      v.cosHalf = Math.cos(Math.min(Math.PI * 0.95, hfov / 2 + 0.3));
+    } else {
+      v.cosHalf = -2; // looking straight up/down: no cone test
+    }
+    const moved = (v.x - this.lx) ** 2 + (v.z - this.lz) ** 2 > 2.25 || v.fx * this.lfx + v.fz * this.lfz < 0.9985;
+    if (moved) {
+      this.lx = v.x; this.lz = v.z; this.lfx = v.fx; this.lfz = v.fz;
+    }
+    return moved;
+  }
+}

@@ -1,5 +1,6 @@
 import type { Game } from './core/Game';
 import { Terrain } from './world/Terrain';
+import { Props } from './world/Props';
 import { Vegetation } from './world/Vegetation';
 import { Sky } from './world/Sky';
 import { Water } from './world/Water';
@@ -34,6 +35,7 @@ import { UiDemo } from './ui/UiDemo';
 export function registerSystems(game: Game): void {
   // ── world ──────────────────────────────────────────
   game.add(new Terrain());
+  game.add(new Props());
   game.add(new Vegetation());
   game.add(new Sky());
   game.add(new Water());

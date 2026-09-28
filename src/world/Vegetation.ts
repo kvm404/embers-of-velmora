@@ -9,7 +9,7 @@ import { mulberry32, smoothstep } from '../utils/noise';
 import type { Terrain } from './Terrain';
 import { LANDMARK_XZ, LAGOON_RADIUS, LAGOON_WATER_LEVEL, SPLAT, SPLAT_LAYERS, type IslandGen } from './IslandGen';
 import { vegMaterials, type VegMaterials } from './vegetation/Materials';
-import { InstanceLayer, type CullView } from './vegetation/InstanceLayer';
+import { CullTracker, InstanceLayer } from './vegetation/InstanceLayer';
 import * as Models from './vegetation/Models';
 import { GrassField } from './vegetation/GrassField';
 import { FallingTrees } from './vegetation/FallingTrees';
@@ -93,10 +93,7 @@ export class Vegetation implements System {
   private falling!: FallingTrees;
   private leaves!: LeafFx;
   private readonly felled = new Set<number>();
-  private readonly view: CullView = { x: 0, z: 0, fx: 0, fz: -1, cosHalf: -2, keepRadius: 32 };
-  private readonly last = { x: 1e9, z: 1e9, fx: 0, fz: 0 };
-  private readonly fwd = new THREE.Vector3();
-  private readonly camPos = new THREE.Vector3();
+  private readonly cull = new CullTracker();
   private readonly mtx = new THREE.Matrix4();
   private readonly v3 = new THREE.Vector3();
   private readonly splat = new Float32Array(SPLAT_LAYERS);
@@ -341,6 +338,17 @@ export class Vegetation implements System {
       this.sticks.add(x, h + 0.01, z, prand() * 6.28, 0.9 + prand() * 0.3);
     }
 
+    // And a few within sight of the spawn beach.
+    const sp = this.ctx.world.landmarks.spawn;
+    for (let k = 0, n = 0; k < 400 && n < 6; k++) {
+      const a = prand() * Math.PI * 2, r = 18 + prand() * 24;
+      const x = sp.x + Math.cos(a) * r, z = sp.z + Math.sin(a) * r;
+      const h = gen.heightAt(x, z);
+      if (h < 1.6 || gen.slopeAt(x, z) > 25 || blockers.hit(x, z, 0.5)) continue;
+      this.sticks.add(x, h + 0.01, z, prand() * 6.28, 1);
+      n++;
+    }
+
     this.buildPlantColliders();
   }
 
@@ -534,30 +542,12 @@ export class Vegetation implements System {
     if (!this.mats) return;
     const { camera, state } = this.ctx;
     this.mats.update(dt, state.weather.wind);
-    camera.getWorldPosition(this.camPos);
-    camera.getWorldDirection(this.fwd);
-    const v = this.view;
-    v.x = this.camPos.x;
-    v.z = this.camPos.z;
-    const hl = Math.hypot(this.fwd.x, this.fwd.z);
-    if (hl > 0.35) {
-      v.fx = this.fwd.x / hl;
-      v.fz = this.fwd.z / hl;
-      const vfov = THREE.MathUtils.degToRad(camera.fov);
-      const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-      v.cosHalf = Math.cos(Math.min(Math.PI * 0.95, hfov / 2 + 0.3));
-    } else {
-      v.cosHalf = -2; // looking straight up/down: no cone test
-    }
-    const moved = (v.x - this.last.x) ** 2 + (v.z - this.last.z) ** 2 > 1.5 * 1.5
-      || v.fx * this.last.fx + v.fz * this.last.fz < 0.9985;
-    if (moved) {
-      this.last.x = v.x; this.last.z = v.z; this.last.fx = v.fx; this.last.fz = v.fz;
-    }
+    const moved = this.cull.update(camera);
+    const v = this.cull.view;
     for (const l of this.layers) {
       if (l.tick(dt) || moved) l.refresh(v);
     }
-    this.grass?.update(this.camPos, state.player.feet);
+    this.grass?.update(this.cull.position, state.player.feet);
     this.falling.update(dt);
     this.leaves.update(dt, state.weather.wind, elapsed);
   }
