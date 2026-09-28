@@ -22,6 +22,8 @@ export class Music implements System {
   private dangerHold = 0;
   private silentHold = 0;
   private won = false;
+  /** Seconds until the finale starts after the beacon climax (0 = none pending). */
+  private finaleIn = 0;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -43,9 +45,18 @@ export class Music implements System {
       this.dangerHold = Math.min(this.dangerHold, 4);
     });
     ev.on('lore:found', () => this.composer?.stinger('discovery'));
-    ev.on('item:pickup', ({ item }) => {
-      if (item === 'sun_shard') this.composer?.stinger('shard');
+    ev.on('shard:collected', ({ total }) => this.composer?.stinger('shard', undefined, total));
+    ev.on('beacon:lit', () => {
+      // Climax now, the finale once it has rung out (game:win follows ~14 s later).
+      if (this.won) return;
+      this.won = true;
+      this.dangerHold = 0;
+      this.composer?.setDanger(0);
+      this.composer?.setMood('silent', true);
+      this.composer?.stinger('beacon');
+      this.finaleIn = 6.5;
     });
+    ev.on('game:loaded', () => this.reset());
     ev.on('player:died', () => {
       this.dangerHold = 0;
       this.composer?.setDanger(0);
@@ -57,6 +68,8 @@ export class Music implements System {
       this.silentHold = Math.min(this.silentHold, 3);
     });
     ev.on('game:win', () => {
+      // Normally the beacon already started the finale; this covers a win without it.
+      if (this.won) return;
       this.won = true;
       this.dangerHold = 0;
       this.composer?.setDanger(0);
@@ -78,9 +91,20 @@ export class Music implements System {
     if (this.composer && this.composer.dangerLevel < 1) this.composer.setDanger(1);
   }
 
+  /** A loaded save or new game: drop any danger, silence or finale state. */
+  private reset(): void {
+    this.won = false;
+    this.finaleIn = 0;
+    this.dangerHold = 0;
+    this.silentHold = 0;
+    this.composer?.setDanger(0);
+    this.composer?.setMood(this.desiredMood(), true);
+  }
+
   private desiredMood(): Mood {
     const st = this.ctx.state;
     if (!st.started) return 'title';
+    if (this.finaleIn > 0) return 'silent';
     if (this.silentHold > 0 || !st.player.alive) return 'silent';
     if (this.won && this.composer?.mood === 'finale') return 'finale';
     return st.time.daylight < 0.3 ? 'night' : 'day';
@@ -91,6 +115,13 @@ export class Music implements System {
     const e = this.engine;
     if (!c || !e?.running) return;
     if (this.silentHold > 0) this.silentHold -= dt;
+    if (this.finaleIn > 0) {
+      this.finaleIn -= dt;
+      if (this.finaleIn <= 0) {
+        this.finaleIn = 0;
+        c.setMood('finale', true);
+      }
+    }
     if (this.dangerHold > 0) {
       this.dangerHold -= dt;
       if (this.dangerHold <= 0 && c.dangerLevel > 0) c.setDanger(0);

@@ -16,7 +16,7 @@ import { bell } from './sounds';
  */
 
 export type Mood = 'title' | 'day' | 'night' | 'finale' | 'silent';
-export type StingerKind = 'discovery' | 'shard' | 'death';
+export type StingerKind = 'discovery' | 'shard' | 'death' | 'beacon';
 
 const MODES = {
   dorian: [0, 2, 3, 5, 7, 9, 10],
@@ -218,7 +218,8 @@ export class Composer {
     return this.dangerTarget;
   }
 
-  stinger(kind: StingerKind, at = this.ac.currentTime + 0.05): void {
+  /** `level` escalates the shard stinger (1st, 2nd, 3rd shard). */
+  stinger(kind: StingerKind, at = this.ac.currentTime + 0.05, level = 1): void {
     const v = this.voice('stinger', at);
     if (!v) return;
     this.main.gain.setTargetAtTime(0.3, at, 0.25);
@@ -230,11 +231,32 @@ export class Composer {
       I.choir(v, at + 0.6, [74, 78], 2.5, 0.05);
       I.drone(v, at, [38], 4, 0.09);
     } else if (kind === 'shard') {
-      I.choir(v, at, [62, 66, 69, 76], 3.5, 0.08);
-      [86, 81, 78, 74, 78, 81, 86, 90].forEach((m, i) => bell(v, at + 0.2 + i * 0.09, mtof(m), 2.4, 0.045, 3.5, 0.8));
+      // Each shard climbs a step higher (D, E, then F# with a bigger swell).
+      const n = Math.max(1, Math.min(3, level));
+      const tr = [0, 2, 4][n - 1];
+      I.choir(v, at, [62, 66, 69, 76].map((m) => m + tr), 3.5, 0.08);
+      [86, 81, 78, 74, 78, 81, 86, 90].forEach((m, i) => bell(v, at + 0.2 + i * 0.09, mtof(m + tr), 2.4, 0.045, 3.5, 0.8));
       I.taiko(v, at, 0.3);
-      I.pad(v, at, [50, 57, 62, 66, 69], 3.5, 0.12, 0.7, 0.8, 3);
+      I.pad(v, at, [50, 57, 62, 66, 69].map((m) => m + tr), 3.5 + n * 0.5, 0.12, 0.7, 0.8, 3);
       I.cymbalSwell(v, at, 1.2, 0.05);
+      if (n === 3) {
+        I.taiko(v, at + 0.6, 0.25);
+        I.drone(v, at, [38 + tr, 45 + tr], 5, 0.1);
+      }
+    } else if (kind === 'beacon') {
+      // The climax: a timpani roll into a full D-major bloom, the leitmotif's
+      // first phrase on horns over it. The finale follows on the next bar.
+      this.main.gain.setTargetAtTime(0.15, at, 0.3);
+      I.roll(v, at, 38, 1.6, 0.2);
+      I.cymbalSwell(v, at, 1.6, 0.07);
+      const hit = at + 1.6;
+      I.taiko(v, hit, 0.4);
+      I.taiko(v, hit + 0.45, 0.25);
+      I.pad(v, hit, [38, 50, 57, 62, 66, 69, 74, 78], 6, 0.18, 0.85, 0.3, 4);
+      I.choir(v, hit, [62, 66, 69, 74, 78], 5.5, 0.1);
+      [[74, 0, 1.2], [81, 1.2, 0.6], [83, 1.8, 0.6], [85, 2.4, 2]].forEach(([m, d, len]) => I.horn(v, hit + d, m - 12, len, 0.08));
+      [86, 90, 93, 98].forEach((m, i) => bell(v, hit + 0.1 + i * 0.12, mtof(m), 3, 0.05, 3.5, 0.8));
+      this.main.gain.setTargetAtTime(1, hit + 5, 1.5);
     } else {
       I.bowed(v, at, 38, 5, 0.07);
       I.bowed(v, at + 0.5, 45, 4.5, 0.05);
