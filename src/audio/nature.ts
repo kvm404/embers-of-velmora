@@ -219,31 +219,47 @@ export function frog(v: Vox, kind: FrogKind = pick(['coqui', 'coqui', 'ribbit', 
 // ── weather & geology ────────────────────────────────────────────────────────
 
 /** Thunder at `distance` metres: a crack if close, then a long rolling rumble. */
-export function thunder(v: Vox, distance = 1500, peak = 0.6): void {
+/**
+ * Thunder `distance` metres away. Close strikes open with a bright crack and a
+ * tearing rip; with distance the crack disappears, the roll lengthens and air
+ * absorption leaves only a dark rumble. `intensity` (0..1) scales the crack,
+ * the number of roll pulses and the low boom.
+ */
+export function thunder(v: Vox, distance = 1500, peak = 0.6, intensity = 0.8): void {
   const t = v.t;
-  const near = Math.max(0, Math.min(1, 1 - distance / 2500));
-  if (distance < 700) {
-    const hp = v.filter('highpass', 700, 0.7);
-    v.chain(v.noise('white', t, 0.4), hp, v.grains(t, 0.15, 14, peak * 1.2, 0.004, 0.02, (u) => 1 - u * 0.5), v.out);
+  const I = Math.max(0.2, Math.min(1, intensity));
+  const near = Math.max(0, Math.min(1, 1 - (distance - 300) / 2700));
+  const crack = Math.max(0, 1 - distance / 1400) * I;
+  let at = t + rr(0.1, 0.4) + (1 - near) * 0.3;
+  if (crack > 0.02) {
+    // Crack: a dense burst of broadband clicks, brighter the closer it is.
+    const hp = v.filter('highpass', 600 + 2400 * crack, 0.7);
+    v.chain(v.noise('white', t, 0.5), hp, v.grains(t, 0.12 + 0.1 * crack, 16, peak * (0.5 + 0.9 * crack), 0.004, 0.02, (u) => 1 - u * 0.5), v.out);
+    if (distance < 900) {
+      // Rip: the channel tearing across the sky, sweeping down.
+      const bp = v.filter('bandpass', 3000, 0.9);
+      sweep(bp.frequency, t + 0.03, 3200, 500, 0.5);
+      v.chain(v.noise('pink', t + 0.03, 0.8), bp, v.ahr(t + 0.03, 0.02, 0.1, 0.5, peak * 0.6 * crack), v.out);
+    }
+    at = t + 0.05;
   }
-  const dur = rr(4.5, 8);
-  const lp = v.filter('lowpass', 250 + 700 * near, 0.7);
-  lp.frequency.setTargetAtTime(110, t + 0.5, dur * 0.35);
+  const dur = rr(4, 6) + distance / 700;
+  const lp = v.filter('lowpass', 180 + 800 * near * (0.6 + 0.4 * I), 0.7);
+  lp.frequency.setTargetAtTime(90 + 40 * near, at + 0.5, dur * 0.35);
   const env = v.gain(0);
   const g = env.gain;
   g.setValueAtTime(0, t);
-  let at = t + (distance < 700 ? 0.05 : rr(0.1, 0.4));
-  const rolls = Math.floor(rr(5, 10));
+  const rolls = Math.floor(rr(3, 5) + 6 * I);
   for (let i = 0; i < rolls; i++) {
-    const amp = peak * (0.35 + 0.65 * near) * Math.pow(1 - i / rolls, 1.2) * rr(0.6, 1);
-    g.setTargetAtTime(amp, at, rr(0.05, 0.25));
-    at += rr(0.25, 1.1);
+    const amp = peak * (0.3 + 0.7 * near) * (0.6 + 0.4 * I) * Math.pow(1 - i / rolls, 1.2) * rr(0.6, 1);
+    g.setTargetAtTime(amp, at, rr(0.05, 0.25) + (1 - near) * 0.2);
+    at += rr(0.25, 1.1) * (1 + (1 - near) * 0.6);
     g.setTargetAtTime(amp * 0.3, at - 0.1, rr(0.2, 0.5));
   }
   g.setTargetAtTime(0, at, dur * 0.12);
   v.until(at + dur * 0.7);
   v.chain(v.noise('brown', t, at + dur * 0.7 - t), lp, env, v.out);
-  thump(v, t + 0.05, 45, 28, 1.2, 0.3 * near);
+  thump(v, t + 0.05, 45, 28, 1.2, 0.3 * near * I);
 }
 
 /** Lava bubble bursting in the crater. */

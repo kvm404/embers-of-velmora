@@ -12,6 +12,8 @@ const smooth = (a: number, b: number, x: number): number => {
 };
 
 const RINGS = [5, 12, 25, 45, 75, 115, 170];
+/** Weather wind is in m/s (~2.5 calm, ~8.5 in a storm); this maps it to ~0.5..1.7. */
+const WIND_REF = 5;
 const ANGLES = 16;
 const COS = Array.from({ length: ANGLES }, (_, i) => Math.cos((i / ANGLES) * Math.PI * 2));
 const SIN = Array.from({ length: ANGLES }, (_, i) => Math.sin((i / ANGLES) * Math.PI * 2));
@@ -65,11 +67,15 @@ export class Ambience implements System {
     this.engine.onReady((ac) => this.build(ac));
     // A loaded save can put the player anywhere: re-seat the resident birds.
     ctx.events.on('game:loaded', () => { if (this.built) this.spawnBirds(); });
-    ctx.events.on('weather:lightning', ({ position, intensity }) => {
+    // A shower rolls in on a gust.
+    ctx.events.on('weather:changed', ({ raining }) => {
+      const e = this.engine;
+      if (raining && this.built && e?.running) this.wind.gust(e.ac!.currentTime + 0.1, 1);
+    });
+    // Thunder arrives distance / speed-of-sound after the flash.
+    ctx.events.on('weather:lightning', ({ distance, intensity }) => {
       this.lightningSeen = true;
-      const p = ctx.state.player.position;
-      const d = Math.hypot(position.x - p.x, position.z - p.z);
-      this.thunder(d, 0.4 + 0.6 * clamp01(intensity));
+      this.thunder(distance, clamp01(intensity));
     });
   }
 
@@ -147,7 +153,7 @@ export class Ambience implements System {
     const day = st.time.daylight;
     const night = 1 - smooth(0.08, 0.4, day);
     const rain = st.weather.rain;
-    const windMag = Math.hypot(st.weather.wind.x, st.weather.wind.y);
+    const windMag = Math.hypot(st.weather.wind.x, st.weather.wind.y) / WIND_REF;
     const under = st.player.underwater;
     const hours = st.time.hours;
 
@@ -233,7 +239,9 @@ export class Ambience implements System {
   private thunder(distance: number, intensity: number): void {
     const e = this.engine;
     if (!e?.running) return;
-    e.play('amb', (v) => N.thunder(v, distance, 0.6 * intensity), { priority: 1, wet: 0.35, delay: Math.min(8, distance / 343), pan: rr(-0.4, 0.4) });
+    e.play('amb', (v) => N.thunder(v, distance, 0.6 * (0.5 + 0.5 * intensity), intensity), {
+      priority: 1, wet: 0.35, delay: Math.min(10, distance / 343), pan: rr(-0.4, 0.4),
+    });
   }
 
   update(dt: number): void {
@@ -260,7 +268,7 @@ export class Ambience implements System {
 
     if (T.wave <= 0) {
       T.wave = rr(5, 10) * (1 + this.openness * 0.3);
-      const windMag = Math.hypot(st.weather.wind.x, st.weather.wind.y);
+      const windMag = Math.hypot(st.weather.wind.x, st.weather.wind.y) / WIND_REF;
       this.surf.wave(now + 0.05, (1 - this.openness * 0.6) * rr(0.5, 1.1) * (1 + windMag * 0.15));
     }
     if (T.gust <= 0) {
@@ -326,10 +334,11 @@ export class Ambience implements System {
       }
     }
 
-    // Storms: if the weather system never reports lightning, fake the odd strike.
+    // Storms: without a Weather system (tests, stripped builds), fake the odd strike.
     if (T.thunder <= 0) {
       T.thunder = rr(20, 60);
-      if (!this.lightningSeen && rain > 0.65 && (night > 0.5 || rain > 0.85)) this.thunder(rr(800, 3000), rain);
+      const hasWeather = !!this.ctx.get('weather');
+      if (!hasWeather && !this.lightningSeen && rain > 0.65 && (night > 0.5 || rain > 0.85)) this.thunder(rr(800, 3000), rain);
     }
   }
 
