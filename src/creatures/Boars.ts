@@ -256,9 +256,9 @@ export class Boars extends BeastSpecies<Boar> {
           events.emit('creature:attack', { kind: 'boar', position: { x: p.x + fx * 0.8, y: p.groundY + 0.5, z: p.z + fz * 0.8 } });
           events.emit('player:knockback', { x: fx * 7, y: 3, z: fz * 7 });
           this.snort(b, 'squeal');
-          b.attackCd = 1.6;
+          b.attackCd = 3;
           b.state = 'recover';
-          b.timer = 1.1;
+          b.timer = 1.8 + Math.random() * 0.8;
           p.snort = 0.01;
         } else if (!canSee || dist > 32 || b.chaseTime > 14) {
           b.state = 'wander';

@@ -277,6 +277,7 @@ export class Stalkers extends BeastSpecies<Stalker> {
         const f = this.closestFire(p.x, p.z);
         this.startFlee(s, f.x, f.z, 2.5);
       } else if (pl.torchLit && dist < TORCH_R && s.state !== 'flee') {
+        this.spot(s);
         this.startFlee(s, pl.feet.x, pl.feet.z, 2 + Math.random());
         this.env.vocal('stalker', 'whine', p.x, p.groundY + 0.6, p.z);
       }
