@@ -505,6 +505,8 @@ export class Hud implements System {
       <h3>${esc(title)}</h3>
       <p>${esc(text)}</p>
       <div class="tb-lore-foot">Recorded in your journal <kbd>J</kbd></div>`;
+    this.momentEl.classList.remove('show');
+    this.momentTimer = 0;
     this.lore.classList.remove('show');
     void this.lore.offsetWidth;
     this.lore.classList.add('show');
@@ -530,6 +532,8 @@ export class Hud implements System {
       <div class="tb-moment-rule"><i></i>${glyph('diamond')}<i></i></div>
       <p>${esc(sub)}</p>
       ${pips ? `<div class="tb-moment-pips">${pips}</div>` : ''}`;
+    this.lore.classList.remove('show');
+    this.loreTimer = 0;
     void this.momentEl.offsetWidth;
     this.momentEl.classList.add('show');
     this.momentTimer = kind === 'shard' ? 4.5 : 6;

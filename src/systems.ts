@@ -53,12 +53,12 @@ export function registerSystems(game: Game): void {
   game.add(new Creatures());
   // ── audio ──────────────────────────────────────────
   // ── ui ─────────────────────────────────────────────
+  game.add(new UiDemo()); // ?uidemo only; before Hud so its pinned sample values win each frame
   game.add(new Hud());
   game.add(new InventoryUi());
   game.add(new Journal());
   game.add(new MapUi());
   game.add(new Menus());
-  game.add(new UiDemo());
   // ── fx ─────────────────────────────────────────────
   game.add(new Particles());
   game.add(new PostFX());

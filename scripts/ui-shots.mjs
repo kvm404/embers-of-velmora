@@ -5,7 +5,9 @@
  *   node scripts/ui-shots.mjs [--url http://localhost:5173] [--out shots/ui] [--width 1280 --height 720]
  *
  * Saves loader, title, intro, hud, hud-events, lore, lowhp, underwater, inventory, journal,
- * journal-lore, map, pause, settings, controls, death, win and a 1440p HUD shot.
+ * journal-lore, map, pause, settings, controls, death, win and a 1440p HUD shot, plus the
+ * gameplay moments (shard banner, breath ring, autosave indicator).
+ * A save is seeded in localStorage so Continue and the overwrite prompt are exercised.
  * Fails (exit 1) on page errors or console errors, like smoke.mjs.
  */
 import { chromium } from 'playwright';
@@ -57,6 +59,16 @@ const emit = (type, payload = {}) => page.evaluate(([t, p]) => window.__game.eve
 const state = (fn, arg) => page.evaluate(`(${fn})(window.__game.ctx.state, ${JSON.stringify(arg ?? null)})`);
 const wait = (ms) => page.waitForTimeout(ms);
 
+// Seed a save (gameplay/Save format) so Continue is live and New Game asks before overwriting.
+await page.addInitScript(() => {
+  if (sessionStorage.getItem('uishots.seeded')) return;
+  sessionStorage.setItem('uishots.seeded', '1');
+  localStorage.setItem('tidebound.save.v1', JSON.stringify({
+    version: 1, savedAt: Date.now() - 2 * 3600e3, data: { save: { time: { hours: 16, day: 3 } } },
+  }));
+});
+const pin = (p) => page.evaluate((v) => Object.assign(window.__uidemo.pin, v), p);
+
 const sep = url.includes('?') ? '&' : '?';
 await page.goto(`${url}/${sep}uidemo`.replace(/([^:])\/\//, '$1/'), { waitUntil: 'domcontentloaded' });
 await wait(700);
@@ -88,15 +100,24 @@ await emit('lore:found', { id: 'tablet_1', title: 'The First Tablet', text: 'We 
 await wait(1200);
 await shot('lore');
 
-await state((s) => { s.survival.health = 14; s.survival.stamina = 12; s.interaction.label = null; });
+await pin({ interaction: { label: null, action: null, hint: null, health: null } });
+await state((s) => { s.survival.health = 14; s.survival.stamina = 12; });
 await emit('player:damaged', { amount: 18, source: 'boar' });
 await wait(120);
 await shot('lowhp');
-// PlayerController recomputes `underwater` every physics step; park it (alive=false) so the flag sticks.
-await state((s) => { s.survival.health = 64; s.survival.stamina = 55; s.player.alive = false; s.player.underwater = true; s.interaction.label = 'Palm Tree'; });
+// PlayerController and Survival rewrite these every frame; UiDemo pins hold them for the shot.
+await state((s) => { s.survival.health = 64; s.survival.stamina = 55; });
+await pin({ underwater: true, oxygen: 22, interaction: { label: 'Palm Tree', action: '[LMB] Chop', hint: null, health: 0.62 } });
+await emit('player:oxygen', { low: true });
 await wait(600);
 await shot('underwater');
-await state((s) => { s.player.underwater = false; s.player.alive = true; });
+await pin({ underwater: false, oxygen: 100, torchLit: true });
+await emit('player:oxygen', { low: false });
+await emit('shard:collected', { id: 'temple', total: 2, position: { x: 0, y: 0, z: 0 } });
+await emit('game:saved', {});
+await wait(1300);
+await shot('moment');
+await pin({ torchLit: false });
 
 // Panels via their real hotkeys.
 await emit('quest:completed', { id: 'washed_ashore', title: 'Washed Ashore' });
@@ -134,12 +155,12 @@ await page.keyboard.press('Escape');
 await wait(600);
 
 // Death & win.
-await state((s) => { s.player.alive = false; });
-await emit('player:died', { cause: 'starvation' });
-await wait(5200);
+// Real death: Survival kills, fades, and respawns on its own after ~3.2 s.
+await emit('player:hurt', { amount: 999, source: 'starvation' });
+await wait(2500);
 await shot('death');
-await page.click('.tb-death [data-act="respawn"]');
-await wait(800);
+await page.waitForFunction(() => !document.querySelector('.tb-death.show'), null, { timeout: 15000 });
+await wait(1500);
 await emit('game:win', {});
 await wait(4800);
 await shot('win');

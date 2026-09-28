@@ -706,8 +706,8 @@ kbd {
 .tb-moment {
   position: absolute;
   left: 50%;
-  top: 15%;
-  min-width: calc(var(--s) * 360);
+  top: 22%; /* shares the lore card's slot; the two replace each other */
+  min-width: calc(var(--s) * 380);
   padding: calc(var(--s) * 18) calc(var(--s) * 40) calc(var(--s) * 20);
   text-align: center;
   transform: translate(-50%, calc(var(--s) * -10)) scale(0.97);
