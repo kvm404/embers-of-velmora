@@ -181,7 +181,8 @@ export class Interaction implements System {
     }
 
     // LMB: eat, fill, or swing. Placeables are handled by Building.
-    if (input.isDown('primary') && (input.locked || input.wasPressed('primary'))) {
+    // Held LMB keeps swinging while pointer-locked; a click always counts, even one shorter than a frame.
+    if (input.wasPressed('primary') || (input.locked && input.isDown('primary'))) {
       const def = equipped ? ITEMS[equipped] : null;
       if (def?.category === 'placeable') return;
       if (def?.food) {
