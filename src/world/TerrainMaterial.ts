@@ -227,7 +227,8 @@ TSurf terrainSurface() {
       vec2 sp = vec2(ang * 9.0 + nLarge.r * 1.6, vd * 0.035);
       float streakA = tN(sp).r * 0.65 + tN(sp * vec2(2.3, 1.7) + 0.4).r * 0.35;
       float drift = smoothstep(0.4, 0.75, nLarge.r * 0.5 + nMed.r * 0.35 + r1.r * 0.15);
-      vec3 c = mix(tbSrgb(vec3(0.3, 0.27, 0.25)), tbSrgb(vec3(0.42, 0.38, 0.34)), r1.r * 0.5 + nFine.r * 0.3 + nMed.r * 0.2);
+      vec3 c = mix(tbSrgb(vec3(0.31, 0.27, 0.24)), tbSrgb(vec3(0.45, 0.39, 0.33)), r1.r * 0.5 + nFine.r * 0.3 + nMed.r * 0.2);
+      c = mix(c, tbSrgb(vec3(0.36, 0.29, 0.23)), smoothstep(0.35, 0.7, nMacro.g * 0.5 + nLarge.r * 0.5) * 0.5); // browner tephra
       c = mix(c, tbSrgb(vec3(0.5, 0.47, 0.43)), drift * 0.45); // pale fine ash
       float dark = smoothstep(0.48, 0.78, streakA) * smoothstep(uVolcano.z * 0.8, uVolcano.z + 12.0, vd);
       c = mix(c, tbSrgb(vec3(0.17, 0.155, 0.15)), dark * 0.55);
@@ -237,8 +238,8 @@ TSurf terrainSurface() {
       vec2 cp = tbRot(p, 0.7) * 0.9;
       vec4 sc = tN(cp);
       vec4 sc2 = tN(tbRot(p, 2.1) * 2.3 + 0.2);
-      float cluster = smoothstep(0.45, 0.75, nMed.g * 0.5 + nFine.r * 0.5);
-      float clink = step(0.78, sc.b) * smoothstep(0.32, 0.18, sc.g + (sc2.r - 0.5) * 0.25) * cluster;
+      float cluster = smoothstep(0.4, 0.7, nMed.g * 0.5 + nFine.r * 0.5);
+      float clink = step(0.7, sc.b) * smoothstep(0.32, 0.18, sc.g + (sc2.r - 0.5) * 0.25) * cluster;
       float grit = step(0.7, sc2.b) * smoothstep(0.3, 0.12, sc2.g) * (0.4 + 0.6 * cluster);
       float fp = 1.0 - smoothstep(0.08, 0.3, fwidth(cp.x)); // fade once smaller than a pixel
       clink *= fp; grit *= fp;
