@@ -8,7 +8,7 @@ import { ParticlePool, emitInto } from '../fx/Particles';
 import type { Building } from '../gameplay/Building';
 import type { CameraRig } from './CameraRig';
 import { clamp, lerp } from '../utils/noise';
-import { armSkinGeometry, skinMaterial, sleeveGeometry, thumbnail } from './armModel';
+import { armSkinGeometry, skinMaterial, sleeveGeometry, thumbnail, type HandPose } from './armModel';
 
 /**
  * First-person arms holding the equipped item.
@@ -95,6 +95,23 @@ function holdFor(id: ItemId): { p: [number, number, number]; r: [number, number,
   }
 }
 
+interface ArmPose { p: THREE.Vector3; r: THREE.Euler }
+
+/**
+ * Rest pose of each arm (view space) for what is in hand. Arm space has the
+ * grip vertical, so a roll (rz) of about 90° turns the back of the hand up
+ * toward the camera; tools keep the grip closer to vertical.
+ */
+function armPose(id: ItemId | null): { R: ArmPose; L: ArmPose } {
+  const P = (x: number, y: number, z: number, rx: number, ry: number, rz: number): ArmPose =>
+    ({ p: new THREE.Vector3(x, y, z), r: new THREE.Euler(rx, ry, rz) });
+  const L = P(-0.21, -0.2, -0.43, 0.4, -0.28, -0.1);
+  switch (id) {
+    case null: return { R: P(0.25, -0.172, -0.39, 0.7, 0.6, 1.4), L: P(-0.25, -0.172, -0.39, 0.7, -0.6, -1.4) };
+    default: return { R: P(0.2, -0.185, -0.42, 0.36, 0.26, 0.1), L };
+  }
+}
+
 const SKIN = 0xc48a68;
 
 export class ViewModel implements System {
@@ -118,6 +135,9 @@ export class ViewModel implements System {
   private nailMat: THREE.MeshPhysicalMaterial | null = null;
   private cloth: THREE.MeshStandardMaterial | null = null;
   private flameAnchor: THREE.Object3D | null = null;
+  /** Per arm: the skin and thumbnail meshes, whose geometry swaps between grip and relaxed hands. */
+  private hands: { skin: THREE.Mesh; nail: THREE.Mesh }[] = [];
+  private handPose: HandPose | null = null;
   // lights
   private hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4632, 1);
   private sun = new THREE.DirectionalLight(0xfff1d6, 2);
@@ -152,8 +172,8 @@ export class ViewModel implements System {
   private readonly v2 = new THREE.Vector3();
   private readonly qInv = new THREE.Quaternion();
   private readonly size = new THREE.Vector2();
-  private readonly baseR = { p: new THREE.Vector3(0.2, -0.185, -0.42), r: new THREE.Euler(0.36, 0.26, 0.1) };
-  private readonly baseL = { p: new THREE.Vector3(-0.21, -0.2, -0.43), r: new THREE.Euler(0.4, -0.28, -0.1) };
+  private baseR: ArmPose = armPose(null).R;
+  private baseL: ArmPose = armPose(null).L;
 
   private won = false;
 
@@ -279,18 +299,19 @@ export class ViewModel implements System {
   // ── model building ────────────────────────────────────────────────────────
   private buildArm(arm: THREE.Group, side: 1 | -1): void {
     this.skin ??= skinMaterial(SKIN);
-    this.nailMat ??= new THREE.MeshPhysicalMaterial({ color: 0xe0b3a0, roughness: 0.32, sheen: 0.2, sheenColor: new THREE.Color(1, 0.8, 0.75) });
+    // Same wrap-lit skin shader, a shade lighter and pinker, so it reads as a nail, not a white highlight.
+    this.nailMat ??= skinMaterial(0xdcaa94);
+    this.nailMat.roughness = 0.4;
     this.cloth ??= new THREE.MeshStandardMaterial({ color: 0x6f8190, roughness: 0.95, side: THREE.DoubleSide });
     // Geometry is built for the right arm; the left mirrors it (three flips the
     // winding for negative-determinant transforms).
     const body = new THREE.Group();
     body.scale.x = side;
-    body.add(new THREE.Mesh(armSkinGeometry(), this.skin));
-    const nail = thumbnail();
-    const nailMesh = new THREE.Mesh(nail.geo, this.nailMat);
+    const skinMesh = new THREE.Mesh(armSkinGeometry(), this.skin);
+    const nailMesh = new THREE.Mesh(thumbnail().geo, this.nailMat);
     nailMesh.matrixAutoUpdate = false;
-    nailMesh.matrix.copy(nail.matrix);
-    body.add(nailMesh);
+    body.add(skinMesh, nailMesh);
+    this.hands.push({ skin: skinMesh, nail: nailMesh });
     const sl = sleeveGeometry();
     body.add(new THREE.Mesh(sl.cuff, this.cloth), new THREE.Mesh(sl.sleeve, this.cloth));
     arm.add(body);
@@ -315,6 +336,9 @@ export class ViewModel implements System {
       this.held = null;
     }
     this.heldId = item;
+    const base = armPose(item);
+    this.baseR = base.R;
+    this.baseL = base.L;
     this.flameAnchor = null;
     const { state } = this.ctx;
     if (item) {
@@ -337,6 +361,17 @@ export class ViewModel implements System {
     const wasLit = state.player.torchLit;
     if (item === 'torch') this.setTorch(!state.player.underwater);
     else if (wasLit) this.setTorch(false);
+  }
+
+  private setHandPose(pose: HandPose): void {
+    if (pose === this.handPose) return;
+    this.handPose = pose;
+    const nail = thumbnail(pose);
+    for (const h of this.hands) {
+      h.skin.geometry = armSkinGeometry(pose);
+      h.nail.geometry = nail.geo;
+      h.nail.matrix.copy(nail.matrix);
+    }
   }
 
   setTorch(lit: boolean): void {
@@ -468,6 +503,8 @@ export class ViewModel implements System {
 
     const placeable = !!this.heldId && ITEMS[this.heldId].category === 'placeable';
     const fists = this.heldId === null;
+    // Loose half-fists when empty-handed or carrying a placeable; a closed grip on tools and the paddle.
+    this.setHandPose((fists || placeable) && !aboard ? 'relaxed' : 'grip');
 
     // Right arm.
     const R = this.armR, bR = this.baseR;
