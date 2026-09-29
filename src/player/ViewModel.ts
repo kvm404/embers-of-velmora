@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CopyPass, RenderPass } from 'postprocessing';
+import { CopyPass, RenderPass, type Pass } from 'postprocessing';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import { ITEMS, type ItemId } from '../gameplay/Items';
@@ -13,9 +13,9 @@ import { clamp, lerp } from '../utils/noise';
  * First-person arms holding the equipped item.
  *
  * Rendered as a separate scene with its own camera (fixed FOV) through a second
- * RenderPass inserted right after the main RenderPass. That pass clears depth
- * only and does not blit depth, so the arms never clip into the world while
- * effect passes still see the main scene's depth. Also draws the full-screen
+ * RenderPass inserted after the main RenderPass and the AO pass. That pass clears
+ * depth only and does not blit depth, so the arms never clip into the world, AO
+ * never darkens them, and effect passes still see the main scene's depth. Also draws the full-screen
  * fade used by death/sleep (`screen:fade`).
  */
 
@@ -226,19 +226,34 @@ export class ViewModel implements System {
   }
 
   /**
-   * Keep our pass directly after the main RenderPass (PostFX may rebuild the
-   * chain). Both RenderPasses draw into the composer's input buffer, so when
-   * nothing follows ours a CopyPass is appended to present the frame.
+   * Keep our pass right after the world-only passes: the main RenderPass plus any
+   * directly following passes named `world:*` (PostFX's AO), so ambient occlusion,
+   * which works from the world depth, never darkens the arms. Everything after
+   * (bloom, tone mapping, grade, SMAA) still applies to the arms. PostFX may rebuild
+   * the chain at any time, so this runs every frame. Both RenderPasses draw into the
+   * composer's input buffer, so when nothing follows ours a CopyPass presents the frame.
    */
   private ensurePass(): void {
     const composer = this.ctx.engine.composer;
-    const passes = (composer as unknown as { passes: unknown[] }).passes;
-    const main = passes.indexOf(this.ctx.engine.renderPass);
+    const passes = (composer as unknown as { passes: Pass[] }).passes;
+    const main = this.ctx.engine.renderPass as unknown as Pass;
+    // The last world-only pass: the main RenderPass and any `world:*` passes right after it.
+    let after = -1;
+    for (let i = 0; i < passes.length; i++) {
+      const p = passes[i];
+      if (p === this.pass || p === this.copy) continue;
+      if (p === main) after = i;
+      else if (after >= 0) {
+        if (p.name.startsWith('world:')) after = i;
+        else break;
+      }
+    }
     const mine = passes.indexOf(this.pass);
-    if (main < 0 || mine !== main + 1) {
+    let ok = mine > after;
+    for (let i = after + 1; ok && i < mine; i++) if (passes[i] !== this.copy) ok = false;
+    if (!ok) {
       if (mine >= 0) composer.removePass(this.pass);
-      const idx = passes.indexOf(this.ctx.engine.renderPass);
-      composer.addPass(this.pass, idx >= 0 ? idx + 1 : 0);
+      composer.addPass(this.pass, mine >= 0 && mine < after ? after : after + 1);
     }
     const at = passes.indexOf(this.pass);
     const copyAt = passes.indexOf(this.copy);

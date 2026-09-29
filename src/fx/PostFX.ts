@@ -18,11 +18,12 @@ interface SkyLike { lightColor: THREE.Color }
 /**
  * Post-processing chain on `engine.composer` (after its RenderPass):
  *
- *   RenderPass, ViewModel RenderPass (arms), [N8AO], EffectPass(underwater, god rays, bloom,
+ *   RenderPass, [N8AO], ViewModel RenderPass (arms), EffectPass(underwater, god rays, bloom,
  *   ACES/AgX tone mapping, grade, vignette), [SMAA]
  *
- * Our passes are appended after whatever is already on the composer, so the view-model
- * pass (which ViewModel keeps right after the main RenderPass) is tone-mapped with the world.
+ * Our passes are appended after whatever is already on the composer; ViewModel then keeps
+ * its pass right after the world-only passes (named 'world:*', i.e. AO), so AO never
+ * darkens the arms while the effect pass still tone-maps them with the world.
  *
  * AO, bloom, god rays and SMAA follow `quality` (ao / bloom / antialias; god rays
  * need bloom and AO, i.e. High+). The chain is rebuilt on 'settings:changed'.
@@ -80,6 +81,8 @@ export class PostFX implements System {
 
     if (q.ao) {
       const ao = new N8AOPostPass(scene, camera, window.innerWidth, window.innerHeight);
+      // 'world:' passes run before the view-model arms are drawn (see ViewModel.ensurePass).
+      ao.name = 'world:ao';
       ao.configuration.aoRadius = 2.2;
       ao.configuration.distanceFalloff = 1.0;
       ao.configuration.intensity = 2.2;
