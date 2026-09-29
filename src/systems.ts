@@ -1,4 +1,5 @@
 import type { Game } from './core/Game';
+import { GpuGuard } from './core/GpuGuard';
 import { Terrain } from './world/Terrain';
 import { Props } from './world/Props';
 import { Vegetation } from './world/Vegetation';
@@ -39,6 +40,7 @@ import { Music } from './audio/Music';
  */
 export function registerSystems(game: Game): void {
   // ── world ──────────────────────────────────────────
+  game.add(new GpuGuard()); // first, so a GPU reset during loading is caught
   game.add(new Terrain());
   game.add(new Props());
   game.add(new Vegetation());
