@@ -5,19 +5,25 @@ import { Groups, interactionGroups } from '../core/Physics';
 import {
   IslandGen, WORLD_HALF, GRID_CELLS, SEA_LEVEL, LANDMARK_XZ, LAGOON_WATER_LEVEL,
 } from './IslandGen';
+import { TerrainMaterial, bakeSplat, type SplatBake } from './TerrainMaterial';
 import type { WorldQuery } from './types';
 
 /**
  * Builds the island: generates the heightfield, the render mesh and the
  * physics collider, and publishes `ctx.world` for everyone else.
  *
- * Visual shading lives in TerrainMaterial (world agent owns it); this file
- * keeps a simple vertex-coloured fallback so the game runs without it.
+ * Shading lives in TerrainMaterial. The baked textures are exposed so other
+ * GPU effects (grass placement, etc.) can sample exactly the same data:
+ *  - `splat`: ground-cover weights (see IslandGen.SPLAT)
+ *  - `heightTexture`: R32F copy of the height grid (use texelFetch; same triangle split as heightAt)
  */
 export class Terrain implements System {
   readonly name = 'terrain';
   gen!: IslandGen;
   mesh!: THREE.Mesh;
+  terrainMaterial!: TerrainMaterial;
+  splat!: SplatBake;
+  heightTexture!: THREE.DataTexture;
   private ctx!: GameContext;
 
   async init(ctx: GameContext): Promise<void> {
@@ -31,10 +37,8 @@ export class Terrain implements System {
     };
     for (const [k, v] of Object.entries(LANDMARK_XZ)) put(k, v.x, v.z);
     // Spawn on the south beach, shipwreck on the south-west shore.
-    const spawn = gen.findShore(Math.PI * 0.5 + 0.08, 1.6);
-    put('spawn', spawn.x, spawn.z);
-    const wreck = gen.findShore(Math.PI * 0.5 + 0.55, 0.2);
-    put('shipwreck', wreck.x, wreck.z);
+    put('spawn', gen.spawn.x, gen.spawn.z);
+    put('shipwreck', gen.wreck.x, gen.wreck.z);
     landmarks.lagoon.y = LAGOON_WATER_LEVEL;
 
     // Any system can override waterHeightAt (Water system installs wave-accurate version).
@@ -42,6 +46,9 @@ export class Terrain implements System {
       heightAt: (x, z) => gen.heightAt(x, z),
       normalAt: (x, z) => gen.normalAt(x, z),
       surfaceAt: (x, z) => gen.surfaceAt(x, z),
+      slopeAt: (x, z) => gen.slopeAt(x, z),
+      jungleAt: (x, z) => gen.jungleAt(x, z),
+      clearingAt: (x, z) => gen.clearingAt(x, z),
       waterHeightAt: () => SEA_LEVEL,
       landmarks,
       size: WORLD_HALF,
@@ -49,18 +56,36 @@ export class Terrain implements System {
     };
     ctx.world = world;
 
+    // Yield so the loading screen can repaint between the heavy steps.
+    await new Promise((r) => setTimeout(r, 0));
+    this.splat = bakeSplat(gen, 1024);
+    this.heightTexture = this.buildHeightTexture();
+    this.terrainMaterial = new TerrainMaterial(this.splat);
     this.mesh = this.buildMesh();
     ctx.scene.add(this.mesh);
     this.buildCollider();
   }
 
-  /** Geometry shared with TerrainMaterial. Attributes: position, normal, uv. */
+  update(dt: number): void {
+    this.terrainMaterial.update(dt, this.ctx.state.weather.wetness);
+  }
+
+  private buildHeightTexture(): THREE.DataTexture {
+    const n = GRID_CELLS + 1;
+    const t = new THREE.DataTexture(this.gen.heights, n, n, THREE.RedFormat, THREE.FloatType);
+    t.magFilter = t.minFilter = THREE.NearestFilter;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    return t;
+  }
+
+  /** Geometry: position, normal, uv on the 2 m grid. */
   private buildMesh(): THREE.Mesh {
     const gen = this.gen;
     const n = GRID_CELLS + 1;
     const geo = new THREE.PlaneGeometry(WORLD_HALF * 2, WORLD_HALF * 2, GRID_CELLS, GRID_CELLS);
     geo.rotateX(-Math.PI / 2);
-    // PlaneGeometry rows go +z→-z after rotation? After rotateX(-90°), row 0 is at z = -half.
+    // After rotateX(-90°), row 0 is at z = -half.
     const pos = geo.attributes.position as THREE.BufferAttribute;
     for (let k = 0; k < pos.count; k++) {
       const i = k % n;
@@ -70,27 +95,7 @@ export class Terrain implements System {
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
 
-    // Fallback vertex colours (sand / grass / rock / seabed).
-    const colors = new Float32Array(pos.count * 3);
-    const nrm = geo.attributes.normal as THREE.BufferAttribute;
-    const sand = new THREE.Color('#d8c49a');
-    const grass = new THREE.Color('#4f7a2e');
-    const rock = new THREE.Color('#6b625a');
-    const seabed = new THREE.Color('#9c8d6a');
-    const c = new THREE.Color();
-    for (let k = 0; k < pos.count; k++) {
-      const h = pos.getY(k);
-      const ny = nrm.getY(k);
-      if (h < 0.5) c.copy(seabed);
-      else if (h < 2.6) c.copy(sand);
-      else c.copy(grass);
-      if (ny < 0.8 || h > 70) c.lerp(rock, 0.85);
-      colors.set([c.r, c.g, c.b], k * 3);
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(geo, this.terrainMaterial.material);
     mesh.name = 'terrain';
     mesh.receiveShadow = true;
     mesh.castShadow = true;

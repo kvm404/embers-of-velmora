@@ -8,6 +8,12 @@ export interface WorldQuery {
   normalAt(x: number, z: number): [number, number, number];
   /** Dominant ground material at x,z. */
   surfaceAt(x: number, z: number): SurfaceType;
+  /** Terrain slope at x,z in degrees (0 = flat). */
+  slopeAt(x: number, z: number): number;
+  /** Jungle density 0..1 (0 on beaches/meadows, 1 in dense jungle). Useful for spawning boars etc. */
+  jungleAt(x: number, z: number): number;
+  /** 0..1 how strongly a spot should stay clear (trails, landmark pads, spawn beach). */
+  clearingAt(x: number, z: number): number;
   /** Ocean surface height at x,z and time t (includes waves). */
   waterHeightAt(x: number, z: number): number;
   /** Named points of interest (spawn, shipwreck, ruins, temple, ...). */
