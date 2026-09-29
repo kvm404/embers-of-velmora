@@ -32,11 +32,15 @@ interface BoulderRec {
   hp: number;
   volcanic: boolean;
   collider: RAPIER.Collider | null;
+  /** Kept so reset() can put a broken boulder back. */
+  desc: RAPIER.ColliderDesc;
   target: Target;
 }
 
 const BOULDER_HP = 4;
 const EXTENT = 340;
+/** Index list from a save slice; anything that is not an array reads as empty. */
+const list = (v: unknown): number[] => (Array.isArray(v) ? v : []);
 
 export class Props implements System, BlockerSource {
   readonly name = 'props';
@@ -142,7 +146,7 @@ export class Props implements System, BlockerSource {
     desc.setCollisionGroups(interactionGroups(Groups.STATIC, 0xffff));
     const collider = physics.world.createCollider(desc);
     if (!harvest) return;
-    const rec: BoulderRec = { layer, i, hp: BOULDER_HP, volcanic, collider, target: null as unknown as Target };
+    const rec: BoulderRec = { layer, i, hp: BOULDER_HP, volcanic, collider, desc, target: null as unknown as Target };
     rec.target = {
       kind: 'boulder', label: 'Boulder', material: 'stone',
       position: { x, y: y + scale * 0.5, z },
@@ -340,13 +344,28 @@ export class Props implements System, BlockerSource {
     };
   }
 
+  /** Restore every boulder and pickup harvested this run (new game / before loading a save). */
+  reset(): void {
+    if (!this.mats) return;
+    const { physics, targets } = this.ctx;
+    for (const b of this.boulders) {
+      b.hp = BOULDER_HP;
+      if (b.collider) continue;
+      b.collider = physics.world.createCollider(b.desc);
+      targets.register(b.collider, b.target);
+      b.layer.alive[b.i] = 1;
+      b.layer.markDirty();
+    }
+    for (const p of [this.stones, this.flint, this.driftwood]) p.reset();
+  }
+
   load(data: unknown): void {
     const d = data as Partial<Record<'boulders' | 'stones' | 'flint' | 'driftwood', number[]>>;
     if (!this.mats || !d) return;
-    for (const k of d.boulders ?? []) { const b = this.boulders[k]; if (b && b.hp > 0) this.breakBoulder(b); }
-    for (const k of d.stones ?? []) this.stones.collect(k, true);
-    for (const k of d.flint ?? []) this.flint.collect(k, true);
-    for (const k of d.driftwood ?? []) this.driftwood.collect(k, true);
+    for (const k of list(d.boulders)) { const b = this.boulders[k]; if (b && b.hp > 0) this.breakBoulder(b); }
+    for (const k of list(d.stones)) this.stones.collect(k, true);
+    for (const k of list(d.flint)) this.flint.collect(k, true);
+    for (const k of list(d.driftwood)) this.driftwood.collect(k, true);
   }
 
   stats(): Record<string, number> {

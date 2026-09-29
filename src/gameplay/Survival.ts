@@ -333,6 +333,9 @@ export class Survival implements System {
     this.respawnPoint = null;
     this.respawnTimer = 0;
     this.exhausted = false;
+    this.dot.clear();
+    this.sinceDrain = 10;
+    this.deepWarned = 0;
     this.ctx.state.player.alive = true;
   }
 }
