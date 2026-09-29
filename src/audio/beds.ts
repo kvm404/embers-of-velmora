@@ -44,6 +44,7 @@ export abstract class Bed {
 
   /** Fade to `level` (time-constant `tau` seconds). Builds the graph on demand. */
   set(level: number, tau = 1.5, at = this.ac.currentTime): void {
+    if (!Number.isFinite(level)) return;
     if (level > SILENT && !this.running) {
       this.running = true;
       this.build(at);

@@ -502,13 +502,6 @@ if (!flag('skip-live')) {
       emitted.push(k);
       await wait(120);
     }
-    // Malformed payloads must not throw (console errors fail this check).
-    for (const k of order) {
-      if (k === 'game:loaded' || k === 'game:start' || k === 'screen:fade') continue;
-      events.emit(k, {});
-      events.emit(k, undefined);
-    }
-    await wait(300);
     // Every surface and material.
     for (const s of ['sand', 'wetsand', 'grass', 'dirt', 'rock', 'wood', 'water']) {
       events.emit('player:footstep', { surface: s, sprint: s === 'rock', position: near(0, 0) });
@@ -582,10 +575,30 @@ if (!flag('skip-live')) {
     st.player.torchLit = false;
     await wait(6000);
     clearInterval(iv);
+    // Trees felled in quick succession (overlapping creak curves must not throw).
+    events.emit('harvest:done', { kind: 'jungle', position: near() });
+    await wait(40);
+    events.emit('harvest:done', { kind: 'palm', position: near(-3, 2) });
+    await wait(300);
+    // Malformed payloads: audio handlers must not throw. Other systems are
+    // out of scope here, so only errors raised from src/audio count.
+    const malformed = [];
+    const origError = console.error;
+    console.error = (...a) => {
+      const text = a.map((x) => (x && x.stack) || String(x)).join(' ');
+      if (text.includes('/src/audio/')) malformed.push(text.split('\n')[0]);
+    };
+    for (const k of order) {
+      if (k === 'game:loaded' || k === 'game:start' || k === 'screen:fade') continue;
+      events.emit(k, {});
+      events.emit(k, undefined);
+    }
+    await wait(300);
+    console.error = origError;
     return {
       state: ac.state, sampleRate: ac.sampleRate, missing, emitted: emitted.length,
       fires, afterBurst, voicesEnd: engine.voiceCount, firesEnd: ctx.get('sfx')?.fireCount ?? -1,
-      musicMood: ctx.get('music')?.composer?.mood, moodAfterBeacon, beaconAfterLoad, beaconAfterReset, ...meter,
+      musicMood: ctx.get('music')?.composer?.mood, moodAfterBeacon, beaconAfterLoad, beaconAfterReset, malformed, ...meter,
     };
   }, keys);
 
@@ -598,6 +611,8 @@ if (!flag('skip-live')) {
     console.log(`music voices max: ${live.maxMusic}; mood 7.5 s after beacon: ${live.moodAfterBeacon}; after win: ${live.musicMood}`);
     if (live.moodAfterBeacon !== 'finale') fail(`finale did not start after beacon:lit (mood ${live.moodAfterBeacon})`);
     console.log(`beacon loop after loading a lit save: ${live.beaconAfterLoad}; after loading an unlit one: ${live.beaconAfterReset}`);
+    console.log(`malformed payloads: ${live.malformed.length ? live.malformed.join('; ') : 'all tolerated by audio handlers'}`);
+    if (live.malformed.length) fail(`audio handlers threw on malformed payloads: ${live.malformed.length}`);
     if (!live.beaconAfterLoad) fail('beacon loop did not restart after loading a save with the beacon lit');
     if (live.beaconAfterReset) fail('beacon loop still set after loading a save without the beacon');
     console.log(`campfire loops: ${live.fires} with 2 fires, ${live.firesEnd} after removal`);

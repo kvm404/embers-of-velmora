@@ -208,6 +208,7 @@ export class Sfx implements System {
     // come with a vocal in the same frame, so their generic calls wait a frame
     // and only play if no vocal from that kind turned up.
     listen(ev, 'creature:vocal', ({ kind, sound, position }) => {
+      if (!position || !kind) return;
       const p = st.player.position;
       if (Math.hypot(position.x - p.x, position.y - p.y, position.z - p.z) > VOCAL_RANGE) return;
       this.lastVocal.set(kind, performance.now());
@@ -237,8 +238,8 @@ export class Sfx implements System {
     }, { capture: true });
   }
 
-  private defer(kind: string, position: THREEVec, what: 'alert' | 'died'): void {
-    if (this.pending.length > 16) return;
+  private defer(kind: string, position: THREEVec | undefined, what: 'alert' | 'died'): void {
+    if (this.pending.length > 16 || !position) return;
     this.pending.push({ kind, what, at: performance.now(), pos: { x: position.x, y: position.y, z: position.z } });
   }
 
@@ -260,8 +261,10 @@ export class Sfx implements System {
     this.engine?.play(bus, build, o);
   }
 
-  private at(pos: THREEVec, priority: number, ref: number, wet: number): PlayOptions {
-    return { pos: { x: pos.x, y: pos.y + 0.5, z: pos.z }, priority, ref, wet };
+  /** Positional options; a missing position falls back to the player's. */
+  private at(pos: THREEVec | undefined, priority: number, ref: number, wet: number): PlayOptions {
+    const p = pos ?? this.ctx.state.player.position;
+    return { pos: { x: p.x, y: p.y + 0.5, z: p.z }, priority, ref, wet };
   }
 
   /** True if `key` fired less than `gap` seconds ago (and records now otherwise). */

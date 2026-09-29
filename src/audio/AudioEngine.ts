@@ -379,6 +379,8 @@ export class AudioEngine implements System {
     const p = cam.position;
     this.fwd.set(0, 0, -1).applyQuaternion(cam.quaternion);
     this.up.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    // Never hand a non-finite pose to the listener (AudioParams throw on NaN).
+    if (!Number.isFinite(p.x + p.y + p.z + this.fwd.x + this.fwd.y + this.fwd.z + this.up.x + this.up.y + this.up.z)) return;
     if (l.positionX) {
       l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z;
       l.forwardX.value = this.fwd.x; l.forwardY.value = this.fwd.y; l.forwardZ.value = this.fwd.z;
