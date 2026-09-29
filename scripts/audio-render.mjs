@@ -551,6 +551,15 @@ if (!flag('skip-live')) {
     // Voice-limiter stress: 120 footsteps in one frame.
     for (let i = 0; i < 120; i++) events.emit('player:footstep', { surface: 'grass', sprint: true, position: near(0, 0) });
     const afterBurst = engine.voiceCount;
+    // A save loaded with the beacon already lit restarts the summit loop silently.
+    const questId = st.quest.id;
+    st.quest.id = 'rescued';
+    events.emit('game:loaded', { fresh: false });
+    await wait(200);
+    const beaconAfterLoad = ctx.get('sfx')?.beaconBurning ?? false;
+    st.quest.id = questId;
+    events.emit('game:loaded', { fresh: false });
+    const beaconAfterReset = ctx.get('sfx')?.beaconBurning ?? true;
     // Death, respawn, win.
     events.emit('player:died', { cause: 'test' }); emitted.push('player:died');
     await wait(800);
@@ -571,7 +580,7 @@ if (!flag('skip-live')) {
     return {
       state: ac.state, sampleRate: ac.sampleRate, missing, emitted: emitted.length,
       fires, afterBurst, voicesEnd: engine.voiceCount, firesEnd: ctx.get('sfx')?.fireCount ?? -1,
-      musicMood: ctx.get('music')?.composer?.mood, moodAfterBeacon, ...meter,
+      musicMood: ctx.get('music')?.composer?.mood, moodAfterBeacon, beaconAfterLoad, beaconAfterReset, ...meter,
     };
   }, keys);
 
@@ -583,6 +592,9 @@ if (!flag('skip-live')) {
     console.log(`engine voices: max ${live.maxVoices}, after 120-step burst ${live.afterBurst}, at end ${live.voicesEnd}`);
     console.log(`music voices max: ${live.maxMusic}; mood 7.5 s after beacon: ${live.moodAfterBeacon}; after win: ${live.musicMood}`);
     if (live.moodAfterBeacon !== 'finale') fail(`finale did not start after beacon:lit (mood ${live.moodAfterBeacon})`);
+    console.log(`beacon loop after loading a lit save: ${live.beaconAfterLoad}; after loading an unlit one: ${live.beaconAfterReset}`);
+    if (!live.beaconAfterLoad) fail('beacon loop did not restart after loading a save with the beacon lit');
+    if (live.beaconAfterReset) fail('beacon loop still set after loading a save without the beacon');
     console.log(`campfire loops: ${live.fires} with 2 fires, ${live.firesEnd} after removal`);
     if (live.missing.length) fail(`no test payload for: ${live.missing.join(', ')}`);
     if (live.state !== 'running') fail(`AudioContext state ${live.state}`);

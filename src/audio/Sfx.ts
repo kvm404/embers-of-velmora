@@ -194,6 +194,13 @@ export class Sfx implements System {
       this.onRaft = false;
       this.oxygenLow = false;
       this.beaconPos = null;
+      // A save with the beacon already burning never emits 'beacon:lit':
+      // bring the summit fire loop back quietly (no ignition roar).
+      if (st.quest.id === 'rescued') {
+        const b = this.ctx.get<System & { pointsOfInterest(): Record<string, THREEVec> }>('quests')?.pointsOfInterest?.().beaconSocket
+          ?? ctx.world?.landmarks.beaconSocket ?? ctx.world?.landmarks.beacon;
+        if (b) this.beaconPos = { x: b.x, y: b.y + 2, z: b.z };
+      }
     });
 
     // ── creatures ──
@@ -391,6 +398,11 @@ export class Sfx implements System {
         this.fires.delete(key);
       }
     }
+  }
+
+  /** Debug/testing: the summit beacon is burning (its loop plays when in range). */
+  get beaconBurning(): boolean {
+    return !!this.beaconPos;
   }
 
   /** Debug/testing: number of active fire loops. */
