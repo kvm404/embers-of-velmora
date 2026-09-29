@@ -46,6 +46,9 @@ export class PlayerController implements System {
   private readonly hvel = new THREE.Vector3();
   /** External shove (m/s) from 'player:knockback', decays quickly. */
   private readonly knock = new THREE.Vector3();
+  /** Scratch vectors handed to Rapier each step (it copies them). */
+  private readonly desired = { x: 0, y: 0, z: 0 };
+  private readonly next = { x: 0, y: 0, z: 0 };
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -170,22 +173,29 @@ export class PlayerController implements System {
       this.vy = Math.max(this.vy, -45);
     }
 
-    const desired = { x: (this.hvel.x + this.knock.x) * dt, y: this.vy * dt, z: (this.hvel.z + this.knock.z) * dt };
+    const desired = this.desired;
+    desired.x = (this.hvel.x + this.knock.x) * dt;
+    desired.y = this.vy * dt;
+    desired.z = (this.hvel.z + this.knock.z) * dt;
+    const next = this.next;
     this.knock.multiplyScalar(Math.exp(-dt * 5));
     if (this.noclip) {
       const fly = this.tmp.set(-sin * Math.cos(p.pitch) * axis.y + cos * axis.x, Math.sin(p.pitch) * axis.y, -cos * Math.cos(p.pitch) * axis.y - sin * axis.x).multiplyScalar(speed * 4 * dt);
-      this.body.setNextKinematicTranslation({ x: pos.x + fly.x, y: pos.y + fly.y, z: pos.z + fly.z });
+      next.x = pos.x + fly.x; next.y = pos.y + fly.y; next.z = pos.z + fly.z;
+      this.body.setNextKinematicTranslation(next);
     } else {
       this.controller.computeColliderMovement(this.collider, desired, this.ctx.physics.R.QueryFilterFlags.EXCLUDE_SENSORS, interactionGroups(Groups.PLAYER, Groups.TERRAIN | Groups.STATIC | Groups.DYNAMIC | Groups.CREATURE));
       const m = this.controller.computedMovement();
       // Hit a ceiling / landed.
       if (this.vy > 0 && m.y < desired.y * 0.5) this.vy = 0;
-      this.body.setNextKinematicTranslation({ x: pos.x + m.x, y: pos.y + m.y, z: pos.z + m.z });
+      next.x = pos.x + m.x; next.y = pos.y + m.y; next.z = pos.z + m.z;
+      this.body.setNextKinematicTranslation(next);
       // World bounds.
       const lim = world.size - 4;
       const t = this.body.nextTranslation();
       if (Math.abs(t.x) > lim || Math.abs(t.z) > lim) {
-        this.body.setNextKinematicTranslation({ x: clamp(t.x, -lim, lim), y: t.y, z: clamp(t.z, -lim, lim) });
+        next.x = clamp(t.x, -lim, lim); next.y = t.y; next.z = clamp(t.z, -lim, lim);
+        this.body.setNextKinematicTranslation(next);
       }
     }
 

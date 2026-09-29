@@ -24,6 +24,7 @@ const RAFT_SPEED = 4.2;
 const RAFT_ACCEL = 0.9;
 const RAFT_TURN = 1.1;
 const CAMPFIRE_LIGHTS = 2;
+const NO_AXIS = { x: 0, y: 0 } as const;
 const RAW_TO_COOKED: Array<[ItemId, ItemId]> = [['raw_fish', 'cooked_fish'], ['raw_crab', 'cooked_crab'], ['raw_meat', 'cooked_meat']];
 
 interface Structure {
@@ -428,7 +429,7 @@ export class Building implements System {
     const p = state.player;
     const pos = s.group.position;
     const vel = s.vel!;
-    const axis = state.paused || !input.enabled ? { x: 0, y: 0 } : input.moveAxis();
+    const axis = state.paused || !input.enabled ? NO_AXIS : input.moveAxis();
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
     const tx = (-sin * axis.y + cos * axis.x) * RAFT_SPEED;
     const tz = (-cos * axis.y - sin * axis.x) * RAFT_SPEED;
