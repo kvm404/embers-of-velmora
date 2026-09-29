@@ -702,7 +702,7 @@ function clicks(v: Vox, at: number, n: number, peak: number): void {
 
 type CreatureClass = 'boar' | 'stalker' | 'crab' | 'fish' | 'bird' | 'other';
 export function creatureClass(kind: string): CreatureClass {
-  const k = kind.toLowerCase();
+  const k = (kind ?? '').toLowerCase();
   if (/boar|pig|hog/.test(k)) return 'boar';
   if (/stalker|jackal|wolf|hound/.test(k)) return 'stalker';
   if (/crab/.test(k)) return 'crab';

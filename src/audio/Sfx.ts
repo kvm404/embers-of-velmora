@@ -11,7 +11,7 @@ type Material = 'wood' | 'stone' | 'plant' | 'flesh';
 
 /** Best guess of a harvest node's material from its kind id. */
 function guessMaterial(kind: string): Material {
-  const k = kind.toLowerCase();
+  const k = (kind ?? '').toLowerCase();
   if (/rock|stone|boulder|flint|ore|cliff/.test(k)) return 'stone';
   if (/bush|grass|fiber|berry|plant|fern|leaf|reed/.test(k)) return 'plant';
   if (/boar|crab|fish|meat|stalker|flesh|animal/.test(k)) return 'flesh';
@@ -69,7 +69,7 @@ export class Sfx implements System {
         this.fire('sfx', (v) => S.footstep(v, surface ?? 'dirt', !!sprint), { priority: 2, pan: this.stepSide * 0.08, gain: 0.9 });
       }
     });
-    listen(ev, 'player:jump', ({ position }) => {
+    listen(ev, 'player:jump', ({ position = st.player.position }) => {
       const surface = ctx.world?.surfaceAt(position.x, position.z) ?? 'dirt';
       this.fire('sfx', (v) => {
         S.jump(v);
@@ -106,7 +106,7 @@ export class Sfx implements System {
       if (performance.now() - this.lastHit < 120) return;
       this.fire('sfx', (v) => S.harvestHit(v, material, kind), this.at(position, 2, 4, 0.2));
     });
-    listen(ev, 'harvest:done', ({ kind, position }) => {
+    listen(ev, 'harvest:done', ({ kind = '', position }) => {
       const mat = this.lastMaterial.get(kind) ?? guessMaterial(kind);
       const tree = /tree|palm|trunk|jungle/.test(kind.toLowerCase());
       this.fire('sfx', (v) => {

@@ -77,7 +77,8 @@ export class Music implements System {
     });
   }
 
-  private threat(kind: string, pos: { x: number; y: number; z: number }, hold: number): void {
+  private threat(kind: string, pos: { x: number; y: number; z: number } | undefined, hold: number): void {
+    if (!pos) return;
     const c = creatureClass(kind);
     if (c !== 'boar' && c !== 'stalker' && c !== 'other') return;
     const p = this.ctx.state.player.position;

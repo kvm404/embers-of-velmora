@@ -78,7 +78,7 @@ export class Ambience implements System {
       if (raining && this.built && e?.running) this.wind.gust(e.ac!.currentTime + 0.1, 1);
     });
     // Thunder arrives distance / speed-of-sound after the flash.
-    listen(ctx.events, 'weather:lightning', ({ distance, intensity }) => {
+    listen(ctx.events, 'weather:lightning', ({ distance = 1500, intensity = 0.5 }) => {
       this.lightningSeen = true;
       this.thunder(distance, clamp01(intensity));
     });
