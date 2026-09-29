@@ -18,8 +18,24 @@ const SUN_DECLINATION = THREE.MathUtils.degToRad(-8);
 const MOON_DECLINATION = THREE.MathUtils.degToRad(4);
 /** Directional light intensities (scene units). */
 const SUN_LIGHT = 3.4;
-const MOON_LIGHT = 0.42;
-const MOON_TINT = new THREE.Color(0.52, 0.66, 1.0);
+const MOON_LIGHT = 0.55;
+const MOON_TINT = new THREE.Color(0.5, 0.64, 1.0);
+/**
+ * Night floors: a cool blue minimum for the hemisphere light (sky / ground) and
+ * the environment map, so the jungle under the canopy (where the moon can't reach)
+ * still reads as shapes by starlight rather than pitch black.
+ */
+const NIGHT_SKY_FLOOR = new THREE.Color(0.085, 0.115, 0.21);
+const NIGHT_GROUND_FLOOR = new THREE.Color(0.026, 0.032, 0.045);
+const NIGHT_ENV_FLOOR = new THREE.Color(0.025, 0.035, 0.065);
+/**
+ * Solar-time warp: the clock runs slightly ahead of the sun in the afternoon and
+ * behind it in the morning, so sunset lands around 18:35 (golden hour ≈ 17:00-18:30)
+ * and dawn around 05:30, matching the HUD's day arc (06:00-18:30).
+ */
+const SOLAR_WARP = 0.65;
+/** Sky-view LUT re-renders when the sun or moon moves more than this (radians). */
+const LUT_REFRESH_ANGLE = 0.0015;
 /** Sun disc radiance multiplier (HDR, drives bloom). */
 const SUN_DISC = 42;
 /** Env map regenerates when the sky has changed this much (game hours) or cloud cover moved. */
@@ -81,6 +97,8 @@ export class Sky implements System {
   private envCloud = -1;
   private lastHours = -1;
   private skyTime = 0;
+  private readonly lutSun = new THREE.Vector3(0, -2, 0);
+  private readonly lutMoon = new THREE.Vector3(0, -2, 0);
 
   // scratch (no per-frame allocations)
   private readonly tmpA = new Float32Array(3);
@@ -118,6 +136,7 @@ export class Sky implements System {
       uFogSunExp: { value: 6 },
       uFlash: { value: 0 },
       uGroundColor: { value: new THREE.Color() },
+      uEnvFloor: { value: new THREE.Color() },
       uCloudCover: { value: 0.3 },
       uOvercast: { value: 0 },
       uWind: { value: new THREE.Vector2(1, 0.3) },
@@ -261,7 +280,11 @@ export class Sky implements System {
 
     this.updateCelestial();
     this.updateLighting(dt);
-    this.renderLUT();
+    // The sky-view LUT depends only on the sun and moon directions: re-render when
+    // either has moved a fraction of a degree (about every 0.2 s of game time at
+    // the default clock speed; never while paused).
+    const sd = t.sunDirection, md = t.moonDirection;
+    if (sd.dot(this.lutSun) < Math.cos(LUT_REFRESH_ANGLE) || md.dot(this.lutMoon) < Math.cos(LUT_REFRESH_ANGLE)) this.renderLUT();
 
     // Environment: refresh every few game minutes, on cloud changes or big time jumps.
     const dh = Math.abs(t.hours - this.envHours);
@@ -280,7 +303,8 @@ export class Sky implements System {
   private updateCelestial(): void {
     const { state, events } = this.ctx;
     const t = state.time;
-    const H = ((t.hours - 12) / 24) * Math.PI * 2;
+    const clockAngle = ((t.hours - 12) / 24) * Math.PI * 2;
+    const H = clockAngle - SOLAR_WARP * Math.sin(clockAngle) * (Math.PI * 2 / 24);
     celestialDir(H, SUN_DECLINATION, t.sunDirection);
     // Moon runs roughly opposite the sun, drifting through gibbous phases over the days.
     const phaseOffset = 0.42 + 0.3 * Math.sin((t.day + t.hours / 24) * 0.7);
@@ -335,6 +359,11 @@ export class Sky implements System {
     const B = this.tmpB;
     atmo.transmittance(r0, sun.y, B);
     this.sunLightColor.setRGB(B[0], B[1], B[2]).multiplyScalar(SUN_LIGHT * (1 - 0.82 * overcast));
+    // Golden hour: warm the low sun a touch beyond what the atmosphere alone gives.
+    const golden = smoothstep(0.42, 0.1, sun.y) * smoothstep(-0.03, 0.04, sun.y) * (1 - overcast);
+    this.sunLightColor.r *= 1 + 0.04 * golden;
+    this.sunLightColor.g *= 1 - 0.07 * golden;
+    this.sunLightColor.b *= 1 - 0.2 * golden;
     (u.uSunDiscColor.value as THREE.Color).setRGB(B[0], B[1], B[2]).multiplyScalar(SUN_DISC);
     atmo.transmittance(r0, moon.y, B);
     const moonVis = smoothstep(-0.02, 0.12, moon.y) * (1 - state.time.daylight);
@@ -355,9 +384,12 @@ export class Sky implements System {
     const grey = (skyAmb.x + skyAmb.y + skyAmb.z) / 3;
     skyAmb.lerp(this.tmpV.set(grey, grey, grey * 1.05), overcast * 0.7);
     this.ambient.setRGB(skyAmb.x, skyAmb.y, skyAmb.z);
-    this.hemi.color.setRGB(skyAmb.x, skyAmb.y, skyAmb.z).multiplyScalar(0.55).addScalar(flash * 1.5);
+    const night = (1 - state.time.daylight) * (1 - 0.45 * overcast);
+    this.hemi.color.setRGB(skyAmb.x, skyAmb.y, skyAmb.z).multiplyScalar(0.55).add(this.tmpColor(NIGHT_SKY_FLOOR.r * night, NIGHT_SKY_FLOOR.g * night, NIGHT_SKY_FLOOR.b * night)).addScalar(flash * 1.5);
     const bounce = lum(this.sunLightColor) * Math.max(sun.y, 0) * 0.09 + lum(this.moonLightColor) * 0.03;
     this.hemi.groundColor.setRGB(0.55, 0.47, 0.34).multiplyScalar(bounce).add(this.tmpColor(skyAmb.x * 0.12, skyAmb.y * 0.12, skyAmb.z * 0.12));
+    this.hemi.groundColor.add(this.tmpColor(NIGHT_GROUND_FLOOR.r * night, NIGHT_GROUND_FLOOR.g * night, NIGHT_GROUND_FLOOR.b * night));
+    (u.uEnvFloor.value as THREE.Color).copy(NIGHT_ENV_FLOOR).multiplyScalar(night);
     this.hemi.intensity = 1;
 
     // Env ground colour for the PMREM (seen below the horizon by reflective surfaces).
@@ -384,7 +416,8 @@ export class Sky implements System {
       this.zenith.g * 1.1 + this.horizonAvg.g * 0.5,
       this.zenith.b * 1.1 + this.horizonAvg.b * 0.5,
     ).addScalar(flash * 0.6);
-    u.uStarBrightness.value = (1 - smoothstep(-0.28, 0.0, sun.y)) * (1 - overcast);
+    // Stars come out after dusk (sun ~4° below the horizon), fully by nautical twilight.
+    u.uStarBrightness.value = (1 - smoothstep(-0.2, -0.07, sun.y)) * (1 - overcast);
     u.uMoonBrightness.value = (1 - overcast * 0.9) * lerp(1, 0.35, state.time.daylight);
 
     // Fog: colour tracks the horizon; sun lobe adds the glow toward the key light.
@@ -433,6 +466,9 @@ export class Sky implements System {
     renderer.setRenderTarget(this.lutTarget);
     renderer.render(this.lutScene, this.lutCamera);
     renderer.setRenderTarget(prev);
+    const t = this.ctx.state.time;
+    this.lutSun.copy(t.sunDirection);
+    this.lutMoon.copy(t.moonDirection);
   }
 
   private refreshEnvironment(): void {

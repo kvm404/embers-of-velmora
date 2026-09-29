@@ -34,9 +34,13 @@ export class PostFX implements System {
   private passes: Pass[] = [];
   private underwater!: UnderwaterEffect;
   private godRays: GodRaysEffect | null = null;
+  private ao: N8AOPostPass | null = null;
+  private grade: ColorGradeEffect | null = null;
   private sunProxy!: THREE.Mesh;
   private sunProxyMat!: THREE.MeshBasicMaterial;
   private underAmount = 0;
+  /** Night eye adaptation, 0..1 (eases toward the target). */
+  private adapt = 0;
   private time = 0;
   private builtFor = '';
   private readonly fwd = new THREE.Vector3();
@@ -72,6 +76,7 @@ export class PostFX implements System {
     }
     this.passes = [];
     this.godRays = null;
+    this.ao = null;
 
     if (q.ao) {
       const ao = new N8AOPostPass(scene, camera, window.innerWidth, window.innerHeight);
@@ -84,6 +89,7 @@ export class PostFX implements System {
       ao.configuration.gammaCorrection = false;
       ao.setQualityMode(q.level === 'ultra' ? 'Medium' : 'Low');
       this.passes.push(ao);
+      this.ao = ao;
     }
 
     const effects = [];
@@ -114,7 +120,8 @@ export class PostFX implements System {
       }));
     }
     effects.push(new ToneMappingEffect({ mode: this.toneMapping === 'agx' ? ToneMappingMode.AGX : ToneMappingMode.ACES_FILMIC }));
-    effects.push(new ColorGradeEffect());
+    this.grade = new ColorGradeEffect();
+    effects.push(this.grade);
     effects.push(new VignetteEffect({ offset: 0.32, darkness: 0.42 }));
     const main = new EffectPass(camera, ...effects);
     main.dithering = true;
@@ -139,7 +146,35 @@ export class PostFX implements System {
     // Exposure: lift nights a little, keep noon neutral.
     const under = state.player.underwater ? 1 : 0;
     this.underAmount = lerp(this.underAmount, under, 1 - Math.exp(-dt * 10));
-    engine.renderer.toneMappingExposure = lerp(1.55, 1.0, t.daylight) * (1 + this.underAmount * 0.15);
+    // Slow eye adaptation at night: open up a little under the jungle canopy (where the
+    // moon can't reach), less so when a torch or campfire already lights the scene.
+    const night = 1 - t.daylight;
+    const pp = state.player.position;
+    let dark = night * smoothstep(0.15, 0.7, this.ctx.world.jungleAt(pp.x, pp.z));
+    if (state.player.torchLit) dark *= 0.35;
+    for (const c of state.campfires) {
+      const d2 = (c.x - pp.x) ** 2 + (c.z - pp.z) ** 2;
+      if (d2 < 144) dark *= 0.35 + 0.65 * smoothstep(16, 144, d2);
+    }
+    this.adapt = lerp(this.adapt, dark, 1 - Math.exp(-dt * 0.8));
+    engine.renderer.toneMappingExposure = lerp(1.6, 1.0, t.daylight) * (1 + this.adapt * 0.8) * (1 + this.underAmount * 0.15);
+
+    // AO: at night the scene is lit almost entirely by ambient light, where full-strength
+    // AO turns the forest floor black. Ease it off so moonlit shapes stay readable.
+    if (this.ao) {
+      const ai = Math.round(lerp(1.1, 2.2, t.daylight) * 50) / 50; // quantised: setting it resets n8ao's accumulation
+      if (this.ao.configuration.intensity !== ai) this.ao.configuration.intensity = ai;
+    }
+
+    // Night grade: lower contrast, lift and cool the shadows, slightly desaturate
+    // (scotopic vision), so shapes read by moonlight instead of crushing to black.
+    if (this.grade) {
+      const gu = this.grade.uniforms;
+      gu.get('uContrast')!.value = lerp(0.02, 0.14, t.daylight);
+      gu.get('uLift')!.value = lerp(0.03, 0.012, t.daylight);
+      gu.get('uSaturation')!.value = lerp(0.9, 1.1, t.daylight);
+      (gu.get('uShadowTint')!.value as THREE.Vector3).set(lerp(0.88, 0.95, t.daylight), lerp(0.97, 1.0, t.daylight), lerp(1.12, 1.04, t.daylight));
+    }
 
     // Underwater uniforms.
     const u = this.underwater.uniforms;
