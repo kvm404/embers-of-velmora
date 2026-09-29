@@ -80,7 +80,7 @@ export class AudioEngine implements System {
   private readyFns: Array<(ac: AudioContext) => void> = [];
   private maxVoices = 40;
   private muffled = -1;
-  private lastSettings = [-1, -1, -1];
+  private lastSettings = [-1, -1, -1, -1];
   private duck = 1;
   private hrtf = true;
   private readonly fwd = new THREE.Vector3();
@@ -224,12 +224,15 @@ export class AudioEngine implements System {
     this.lastSettings[0] = s.master;
     this.lastSettings[1] = s.music;
     this.lastSettings[2] = s.sfx;
+    this.lastSettings[3] = s.ambience;
     const now = this.ac.currentTime;
     this.master.gain.setTargetAtTime(curve(s.master), now, 0.05);
     this.buses.music.gain.setTargetAtTime(curve(s.music) * TRIM.music, now, 0.05);
     this.buses.sfx.gain.setTargetAtTime(curve(s.sfx) * TRIM.sfx, now, 0.05);
-    this.buses.amb.gain.setTargetAtTime(curve(s.sfx) * TRIM.amb, now, 0.05);
+    this.buses.amb.gain.setTargetAtTime(curve(s.ambience) * TRIM.amb, now, 0.05);
     this.buses.ui.gain.setTargetAtTime(curve(s.sfx) * TRIM.ui, now, 0.05);
+    // In-head sounds (underwater pressure, low-oxygen heartbeat) stay on effects:
+    // turning ambience down must not hide a survival warning.
     this.direct.gain.setTargetAtTime(curve(s.sfx) * TRIM.amb, now, 0.05);
   }
 
@@ -330,7 +333,7 @@ export class AudioEngine implements System {
     const { state } = this.ctx;
     const s = state.settings;
     const ls = this.lastSettings;
-    if (s.master !== ls[0] || s.music !== ls[1] || s.sfx !== ls[2]) this.applySettings();
+    if (s.master !== ls[0] || s.music !== ls[1] || s.sfx !== ls[2] || s.ambience !== ls[3]) this.applySettings();
     this.setMuffle(state.player.underwater ? 1 : !state.player.alive ? 0.5 : 0);
     const duck = state.paused && state.started ? 0.45 : 1;
     if (duck !== this.duck) {

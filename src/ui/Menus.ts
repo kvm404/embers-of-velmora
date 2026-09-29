@@ -459,12 +459,13 @@ export class Menus implements System {
         ${this.slider('master', 'Master volume', 0, 1, 0.01)}
         ${this.slider('music', 'Music', 0, 1, 0.01)}
         ${this.slider('sfx', 'Effects', 0, 1, 0.01)}
+        ${this.slider('ambience', 'Ambience', 0, 1, 0.01)}
       </section>`;
     this.reloadNote = b.querySelector('.tb-note')!;
 
     b.addEventListener('input', (e) => {
       const input = e.target as HTMLInputElement;
-      const key = input.dataset.set as 'sensitivity' | 'master' | 'music' | 'sfx' | undefined;
+      const key = input.dataset.set as 'sensitivity' | 'master' | 'music' | 'sfx' | 'ambience' | undefined;
       if (!key) return;
       this.ctx.state.settings[key] = Number(input.value);
       this.syncSettingsUi();
@@ -495,7 +496,7 @@ export class Menus implements System {
   private syncSettingsUi(): void {
     const s = this.ctx.state.settings;
     const b = this.settingsBody;
-    for (const key of ['sensitivity', 'master', 'music', 'sfx'] as const) {
+    for (const key of ['sensitivity', 'master', 'music', 'sfx', 'ambience'] as const) {
       const input = b.querySelector<HTMLInputElement>(`input[data-set="${key}"]`)!;
       if (document.activeElement !== input) input.value = String(s[key]);
       const min = Number(input.min), max = Number(input.max);

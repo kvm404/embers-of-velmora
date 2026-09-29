@@ -15,6 +15,8 @@ export interface Settings {
   master: number; // 0..1
   music: number;
   sfx: number;
+  /** Environmental beds and ambient calls (surf, wind, birds...). */
+  ambience: number;
   sensitivity: number; // multiplier, 1 = default
   invertY: boolean;
   showFps: boolean;
@@ -138,7 +140,7 @@ export class Game {
       inventory: { slots: new Array(24).fill(null), selected: 0 },
       interaction: { label: null, action: null, hint: null, health: null },
       quest: { id: 'washed_ashore', title: 'Washed Ashore', objective: 'Look around the beach.', shards: 0, waypoint: null },
-      settings: { master: 0.8, music: 0.6, sfx: 0.9, sensitivity: 1, invertY: false, showFps: false },
+      settings: { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.8, sensitivity: 1, invertY: false, showFps: false },
       campfires: [],
       paused: true,
       started: false,
