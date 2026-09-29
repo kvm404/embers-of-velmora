@@ -178,41 +178,76 @@ TSurf terrainSurface() {
     rough += 0.88 * bA.w;
     bump += (m1 * 0.3 + m2 * 0.2 + nFine.r * 0.35 + nMicro.r * 0.15 * nearF) * bA.w;
   }
-  // rock + volcanic rock: triplanar so steep faces don't stretch
+  // rock + volcanic rock: triplanar so steep faces don't stretch. Everything that
+  // feeds the bump height is continuous (no fract/cell-id steps) and fades with its
+  // screen-space footprint, because the bump normal comes from dFdx/dFdy of it:
+  // hard steps there turn into dotted, stair-stepped highlights on cliffs.
   if (bB.x > 0.0 || bB.y > 0.0) {
     vec3 tw = pow(abs(wn), vec3(4.0));
     tw /= tw.x + tw.y + tw.z;
     vec4 r1 = tN(wp.zy * 0.07) * tw.x + tN(wp.xz * 0.07) * tw.y + tN(wp.xy * 0.07) * tw.z;
     vec4 r2 = tN(wp.zy * 0.33 + 0.31) * tw.x + tN(wp.xz * 0.33 + 0.31) * tw.y + tN(wp.xy * 0.33 + 0.31) * tw.z;
-    float ledge = fract(wp.y * 0.42 + r1.r * 0.9 + r2.r * 0.15);
-    float strata = smoothstep(0.0, 0.12, ledge) * (1.0 - 0.35 * ledge);
-    float crack = 1.0 - smoothstep(0.015, 0.06, r1.a);
-    float crack2 = (1.0 - smoothstep(0.01, 0.05, r2.a)) * nearF;
-    float facet = r1.b * 0.6 + r2.b * 0.4;
-    float rb = r1.r * 0.45 + r2.r * 0.3 + strata * 0.35 + facet * 0.12 - crack * 0.12 - crack2 * 0.04;
+    // Horizontal coordinate along the face (for vertical streaks on cliffs).
+    float hz = dot(wp.zx, tw.xz) / max(tw.x + tw.z, 1e-3);
+    // Sedimentary layering: bands follow height, warped by low-frequency noise;
+    // a smooth periodic profile (rounded ledges with softer undercuts) instead of fract().
+    float L = wp.y * 0.36 + r1.r * 0.55 + nLarge.r * 1.1;
+    float fw = fwidth(L);
+    float band = sin(L * 6.2832);
+    float band2 = sin(L * 12.566 + r2.r * 2.0);
+    float ledge = (0.5 + 0.5 * band) * 0.7 + (0.5 + 0.5 * band2) * 0.3;
+    // Only on steep faces: on gentle slopes height bands would read as contour lines.
+    float steep = 1.0 - smoothstep(0.35, 0.65, wn.y);
+    ledge = mix(0.55, ledge, (1.0 - smoothstep(0.12, 0.35, fw)) * steep);
+    float layerTone = mix(0.5, tN(vec2(L * 0.11, 0.37)).r, steep); // per-layer colour shift
+    // Weathering streaks running down steep faces.
+    float streak = tN(vec2(hz * 0.35, wp.y * 0.018) + 0.53).r;
+    streak = smoothstep(0.45, 0.8, streak) * (1.0 - tw.y);
+    // Soft joints (broad, low-contrast, faded with distance).
+    // Sparse soft joints, only in some patches, so they never form a crazed net.
+    float joint = (1.0 - smoothstep(0.03, 0.12, r1.a)) * smoothstep(0.55, 0.75, r2.g * 0.3 + nLarge.g * 0.7) * (1.0 - smoothstep(15.0, 50.0, dist));
+    float rb = r1.r * 0.45 + r2.r * 0.25 * mix(0.4, 1.0, nearF) + ledge * 0.3 - joint * 0.1;
     if (bB.x > 0.0) {
-      vec3 c = mix(tbSrgb(vec3(0.4, 0.37, 0.33)), tbSrgb(vec3(0.6, 0.57, 0.51)), r1.r * 0.55 + facet * 0.2 + r2.r * 0.25);
-      c *= mix(0.72, 1.0, strata);
-      c *= 1.0 - 0.35 * max(crack, crack2);
+      vec3 c = mix(tbSrgb(vec3(0.4, 0.37, 0.33)), tbSrgb(vec3(0.6, 0.57, 0.51)), r1.r * 0.6 + r2.r * 0.25 + layerTone * 0.15);
+      c *= mix(vec3(0.97, 1.0, 1.03), vec3(1.05, 0.99, 0.93), layerTone); // warm/cool layers
+      c *= mix(0.86, 1.03, ledge);
+      c *= 1.0 - 0.22 * streak;
+      c *= 1.0 - 0.18 * joint;
       float moss = smoothstep(0.6, 0.9, wn.y + (r2.r - 0.5) * 0.5) * smoothstep(4.0, 12.0, wp.y) * (1.0 - smoothstep(55.0, 80.0, wp.y));
       c = mix(c, tbSrgb(vec3(0.28, 0.37, 0.14)), moss * 0.75);
       col += c * bB.x;
-      rough += 0.8 * bB.x;
+      rough += mix(0.8, 0.88, streak) * bB.x;
       bump += rb * bB.x;
     }
     if (bB.y > 0.0) {
-      // ash: warm grey tephra, dark basalt streaks down the slope, rusty oxidised patches
-      vec3 c = mix(tbSrgb(vec3(0.3, 0.27, 0.25)), tbSrgb(vec3(0.43, 0.39, 0.36)), r1.r * 0.6 + nFine.r * 0.4);
+      // Ash and scoria: warm grey-brown tephra, dark basalt streaks running down the
+      // slope, rusty oxidised patches, drifts of fine pale ash and scattered clinker.
       float vd = length(p - uVolcano.xy);
-      float streakA = tN(vec2(atan(p.y - uVolcano.y, p.x - uVolcano.x) * 3.0 + nLarge.r * 0.8, vd * 0.01)).r;
-      c = mix(c, tbSrgb(vec3(0.19, 0.17, 0.16)), smoothstep(0.55, 0.85, streakA) * 0.45 * smoothstep(uVolcano.z, uVolcano.z + 15.0, vd));
-      c = mix(c, tbSrgb(vec3(0.5, 0.31, 0.22)), smoothstep(0.5, 0.82, nLarge.r * 0.7 + nMed.r * 0.3) * 0.5); // oxidised ash
-      c *= 0.9 + 0.2 * nMicro.r * nearF; // grit
-      c *= 1.0 - 0.4 * smoothstep(0.22, 0.1, r2.g) * nearF;     // vesicles
-      c *= 1.0 - 0.35 * crack;
+      float ang = atan(p.y - uVolcano.y, p.x - uVolcano.x);
+      vec2 sp = vec2(ang * 9.0 + nLarge.r * 1.6, vd * 0.035);
+      float streakA = tN(sp).r * 0.65 + tN(sp * vec2(2.3, 1.7) + 0.4).r * 0.35;
+      float drift = smoothstep(0.4, 0.75, nLarge.r * 0.5 + nMed.r * 0.35 + r1.r * 0.15);
+      vec3 c = mix(tbSrgb(vec3(0.3, 0.27, 0.25)), tbSrgb(vec3(0.42, 0.38, 0.34)), r1.r * 0.5 + nFine.r * 0.3 + nMed.r * 0.2);
+      c = mix(c, tbSrgb(vec3(0.5, 0.47, 0.43)), drift * 0.45); // pale fine ash
+      float dark = smoothstep(0.48, 0.78, streakA) * smoothstep(uVolcano.z * 0.8, uVolcano.z + 12.0, vd);
+      c = mix(c, tbSrgb(vec3(0.17, 0.155, 0.15)), dark * 0.55);
+      c = mix(c, tbSrgb(vec3(0.48, 0.3, 0.21)), smoothstep(0.55, 0.85, nLarge.g * 0.6 + nMed.r * 0.4) * 0.45); // oxidised
+      // Scoria clinker: sparse, irregular, clustered (random cell ids gated by a
+      // cluster mask) instead of one dot per Worley cell.
+      vec2 cp = tbRot(p, 0.7) * 0.9;
+      vec4 sc = tN(cp);
+      vec4 sc2 = tN(tbRot(p, 2.1) * 2.3 + 0.2);
+      float cluster = smoothstep(0.45, 0.75, nMed.g * 0.5 + nFine.r * 0.5);
+      float clink = step(0.78, sc.b) * smoothstep(0.32, 0.18, sc.g + (sc2.r - 0.5) * 0.25) * cluster;
+      float grit = step(0.7, sc2.b) * smoothstep(0.3, 0.12, sc2.g) * (0.4 + 0.6 * cluster);
+      float fp = 1.0 - smoothstep(0.08, 0.3, fwidth(cp.x)); // fade once smaller than a pixel
+      clink *= fp; grit *= fp;
+      c = mix(c, tbSrgb(vec3(0.2, 0.16, 0.14)) * (0.8 + 0.4 * sc.r), clink * 0.7);
+      c *= 1.0 - 0.12 * grit;
+      c *= 0.92 + 0.16 * nMicro.r * nearF; // fine grain
       col += c * bB.y;
-      rough += 0.92 * bB.y;
-      bump += (rb * 0.7 + nMicro.r * 0.3 * nearF) * bB.y;
+      rough += 0.93 * bB.y;
+      bump += (r1.r * 0.35 + r2.r * 0.2 + clink * 0.35 + grit * 0.1 + nMicro.r * 0.2 * nearF - dark * 0.05) * bB.y;
     }
   }
   // trails and landmark pads: packed earth with pebbles
@@ -279,7 +314,7 @@ export class TerrainMaterial {
     };
     const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.6 });
     mat.name = 'terrain';
-    mat.customProgramCacheKey = () => 'tidebound-terrain-v1';
+    mat.customProgramCacheKey = () => 'tidebound-terrain-v2';
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
