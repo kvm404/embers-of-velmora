@@ -52,17 +52,42 @@ export function loadQuality(): QualitySettings {
  * Adaptive resolution (fx/AdaptiveResolution) fine-tunes from there.
  */
 function detectDefaultLevel(): QualityLevel {
+  const { name } = gpuInfo();
+  if (/swiftshader|llvmpipe|software/.test(name)) return 'low';
+  if (/nvidia|geforce|rtx|radeon rx|radeon pro|apple m[2-9]|apple m1 (pro|max|ultra)/.test(name)) return 'high';
+  if (isIntegrated(name)) return 'low';
+  return 'medium';
+}
+
+let cachedGpu: { name: string; integrated: boolean } | null = null;
+
+/**
+ * The GPU WebGL will actually use. Queried with the same powerPreference as the
+ * game's renderer, because on dual-GPU laptops the answer can differ per context.
+ * `name` is lowercase and empty when the browser masks it.
+ */
+export function gpuInfo(): { name: string; integrated: boolean } {
+  if (cachedGpu) return cachedGpu;
   let name = '';
   try {
-    const gl = document.createElement('canvas').getContext('webgl2');
+    const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' });
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
     if (gl && ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)).toLowerCase();
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch { /* no WebGL2; the game will report it */ }
-  if (/swiftshader|llvmpipe|software/.test(name)) return 'low';
-  if (/nvidia|geforce|rtx|radeon rx|radeon pro|apple m[2-9]|apple m1 (pro|max|ultra)/.test(name)) return 'high';
-  if (/intel|uhd|iris|mali|adreno|powervr|vega|radeon\(tm\) graphics|apple/.test(name)) return 'low';
-  return 'medium';
+  cachedGpu = { name, integrated: isIntegrated(name) };
+  return cachedGpu;
+}
+
+function isIntegrated(name: string): boolean {
+  return /intel|uhd|iris|mali|adreno|powervr|vega|radeon\(tm\) graphics|apple/.test(name)
+    && !/arc a\d|nvidia|geforce|radeon rx/.test(name);
+}
+
+/** One step cheaper than `level`, or null when already at the bottom. */
+export function lowerLevel(level: QualityLevel): QualityLevel | null {
+  const order: QualityLevel[] = ['ultra', 'high', 'medium', 'low'];
+  return order[order.indexOf(level) + 1] ?? null;
 }
 
 export function saveQuality(level: QualityLevel): void {
