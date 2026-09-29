@@ -151,8 +151,12 @@ export class ViewModel implements System {
   private readonly baseR = { p: new THREE.Vector3(0.2, -0.185, -0.42), r: new THREE.Euler(0.36, 0.26, 0.1) };
   private readonly baseL = { p: new THREE.Vector3(-0.21, -0.2, -0.43), r: new THREE.Euler(0.4, -0.28, -0.1) };
 
+  private won = false;
+
   init(ctx: GameContext): void {
     this.ctx = ctx;
+    ctx.events.on('game:win', () => { this.won = true; });
+    ctx.events.on('game:loaded', () => { this.won = false; });
     this.scene.name = 'viewmodel';
     this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.torchLightVm, this.fireLightVm);
     this.scene.add(this.rig);
@@ -413,7 +417,8 @@ export class ViewModel implements System {
 
     const building = this.ctx.get<Building>('building');
     const aboard = !!building?.aboard;
-    const show = state.started && p.alive;
+    // Hidden on the title flyover and during the win cinematic.
+    const show = state.started && p.alive && !this.won;
     this.rig.visible = show;
     if (!show) {
       this.torchLight.intensity = 0;
