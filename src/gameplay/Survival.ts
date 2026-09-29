@@ -4,6 +4,7 @@ import type { THREEVec } from '../core/Events';
 import type { PlayerController } from '../player/PlayerController';
 import { clamp, smoothstep } from '../utils/noise';
 import { ITEMS } from './Items';
+import { isDryLand } from '../world/dryLand';
 
 // Rates are per real second. A game day is ~12 real minutes.
 const HUNGER_RATE = 100 / (15 * 60);
@@ -91,7 +92,9 @@ export class Survival implements System {
       s.health = Math.min(s.maxHealth, s.health + hours * 5);
       s.stamina = s.maxStamina;
     });
-    ev.on('respawn:set', ({ position }) => { this.respawnPoint = { x: position.x, y: position.y, z: position.z }; });
+    ev.on('respawn:set', ({ position, source }) => {
+      this.respawnPoint = source === 'spawn' ? null : { x: position.x, y: position.y, z: position.z };
+    });
   }
 
   private get pc(): PlayerController | undefined {
@@ -186,7 +189,8 @@ export class Survival implements System {
 
   /** Where the player comes back: last campfire/shelter, else the beach. */
   getRespawnPoint(): THREEVec {
-    if (this.respawnPoint) return this.respawnPoint;
+    const r = this.respawnPoint;
+    if (r && isDryLand(this.ctx.world, r.x, r.z)) return r;
     const s = this.ctx.world.landmarks.spawn;
     return { x: s.x, y: s.y, z: s.z };
   }
@@ -215,7 +219,7 @@ export class Survival implements System {
     events.emit('player:respawn', { position: { x: p.x, y, z: p.z } });
     events.emit('screen:fade', { to: 0, seconds: 1.6 });
     events.emit('toast', {
-      text: this.respawnPoint ? 'You come to by your camp. Everything you carried is still with you.' : 'You wake on the beach, gasping. Everything you carried is still with you.',
+      text: this.respawnPoint === p ? 'You come to by your camp. Everything you carried is still with you.' : 'You wake on the beach, gasping. Everything you carried is still with you.',
       kind: 'info',
     });
   }
@@ -314,15 +318,18 @@ export class Survival implements System {
   }
 
   load(data: unknown): void {
-    const d = data as Partial<SurvivalSave>;
+    const d = (data ?? {}) as Partial<SurvivalSave>;
     const s = this.ctx.state.survival;
-    const num = (v: unknown, def: number) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    const num = (v: unknown, def: number) => (ok(v) ? v : def);
     s.health = clamp(num(d.health, 100), 1, s.maxHealth);
     s.hunger = clamp(num(d.hunger, 100), 0, 100);
     s.thirst = clamp(num(d.thirst, 100), 0, 100);
     s.stamina = clamp(num(d.stamina, 100), 0, s.maxStamina);
-    s.oxygen = s.maxOxygen;
-    this.respawnPoint = d.respawn ?? null;
+    s.oxygen = clamp(num(d.oxygen, s.maxOxygen), 0, s.maxOxygen);
+    const r = d.respawn;
+    // Anything but three finite numbers means "no camp yet": respawn on the beach.
+    this.respawnPoint = r && ok(r.x) && ok(r.y) && ok(r.z) ? { x: r.x, y: r.y, z: r.z } : null;
     this.respawnTimer = 0;
     this.ctx.state.player.alive = true;
   }
@@ -333,6 +340,9 @@ export class Survival implements System {
     this.respawnPoint = null;
     this.respawnTimer = 0;
     this.exhausted = false;
+    this.dot.clear();
+    this.sinceDrain = 10;
+    this.deepWarned = 0;
     this.ctx.state.player.alive = true;
   }
 }

@@ -318,6 +318,39 @@ if (off.aboard) { await page.keyboard.press('e'); await wait(200); }
 const off2 = await S(() => !!window.__game.ctx.get('building').aboard);
 check('E disembarks', !off2, off.prompt ?? '');
 
+// ── 8b. Tool requirements and harvesting (restored by New Game below) ───────
+const tools = await S(() => {
+  const ctx = window.__game.ctx;
+  const props = ctx.get('props'), veg = ctx.get('vegetation');
+  const boulder = props.boulders[0], tree = veg.trees[0];
+  const hp0 = { boulder: boulder.hp, tree: tree.hp };
+  boulder.target.hit(0, 'spear', boulder.target.position);
+  tree.target.hit(0, 'spear', tree.target.position);
+  const spear = { boulder: boulder.hp, tree: tree.hp };
+  boulder.target.hit(0, 'stone_axe', boulder.target.position);
+  tree.target.hit(0, 'stone_axe', tree.target.position);
+  return { hp0, spear, axe: { boulder: boulder.hp, tree: tree.hp } };
+});
+check('spear does not mine boulders or fell trees', tools.spear.boulder === tools.hp0.boulder && tools.spear.tree === tools.hp0.tree, JSON.stringify(tools));
+check('stone axe mines boulders and chops trees', tools.axe.boulder < tools.hp0.boulder && tools.axe.tree < tools.hp0.tree, JSON.stringify(tools));
+const harvested = await S(() => {
+  const ctx = window.__game.ctx;
+  const props = ctx.get('props'), veg = ctx.get('vegetation');
+  const boulder = props.boulders[0], tree = veg.trees[0];
+  for (let i = 0; i < 20 && boulder.hp > 0; i++) boulder.target.hit(0, 'stone_axe', boulder.target.position);
+  for (let i = 0; i < 20 && tree.hp > 0; i++) tree.target.hit(0, 'stone_axe', tree.target.position);
+  veg.sticks.collect(0, true);
+  props.stones.collect(0, true);
+  veg.clumps[0].target.interact();
+  const bush = veg.bushes.find((b) => b.berry >= 0);
+  bush.target.interact(); // berries
+  bush.target.interact(); // fiber: strips it
+  window.__berryBush = veg.bushes.indexOf(bush);
+  return { boulder: boulder.hp <= 0 && !boulder.collider, tree: tree.hp <= 0 && !tree.collider, stick: !veg.sticks.colliders[0],
+    stone: !props.stones.colliders[0], clump: veg.clumps[0].stripped, bush: bush.stripped };
+});
+check('harvested a boulder, tree, stick, stone, grass and bush', Object.values(harvested).every(Boolean), JSON.stringify(harvested));
+
 // ── 9. Save / new game / continue ───────────────────────────────────────────
 const saved = await S(() => {
   const ctx = window.__game.ctx;
@@ -329,6 +362,21 @@ check('saveNow writes tidebound.save.v1', saved.ok && saved.has);
 await S(() => window.__game.ctx.get('save').newGame());
 const fresh = await S(() => ({ q: window.__game.ctx.state.quest.id, fires: window.__game.ctx.state.campfires.length, items: window.__game.ctx.state.inventory.slots.filter(Boolean).length, has: window.__game.ctx.get('save').hasSave() }));
 check('newGame resets quests, structures and inventory', fresh.q === 'washed_ashore' && fresh.fires === 0 && fresh.items === 0 && !fresh.has, JSON.stringify(fresh));
+const world = await S(() => {
+  const ctx = window.__game.ctx;
+  const props = ctx.get('props'), veg = ctx.get('vegetation');
+  const boulder = props.boulders[0], tree = veg.trees[0], bush = veg.bushes[window.__berryBush];
+  return {
+    boulder: boulder.hp === 4 && !!boulder.collider && boulder.layer.alive[boulder.i] === 1,
+    tree: tree.hp > 0 && !!tree.collider && veg.species[tree.sp].layer.alive[tree.i] === 1,
+    stick: !!veg.sticks.colliders[0] && veg.sticks.collected.size === 0,
+    stone: !!props.stones.colliders[0] && props.stones.collected.size === 0,
+    clump: !veg.clumps[0].stripped && !!veg.clumps[0].collider,
+    bush: !bush.stripped && veg.berries.alive[bush.berry] === 1 && bush.target.label === 'Berry Bush',
+    saveSlices: Object.values(ctx.get('vegetation').save()).every((l) => l.length === 0) && Object.values(props.save()).every((l) => l.length === 0),
+  };
+});
+check('newGame regrows trees, plants and pickups and restores boulders', Object.values(world).every(Boolean), JSON.stringify(world));
 check('continueGame without a save returns false', (await S(() => window.__game.ctx.get('save').continueGame())) === false);
 
 // Re-run a shortened progression, save, reload the page and continue.
@@ -364,6 +412,89 @@ const cont = await S(() => {
 });
 check('continueGame after reload restores the run', cont.has && cont.ok && cont.q === before.q && cont.shards === before.shards && cont.fires === before.fires && cont.inv === before.inv && Math.abs(cont.hours - before.hours) < 0.01,
   `before ${JSON.stringify(before)} after ${JSON.stringify(cont)}`);
+
+// ── 9b. Continue starts clean; respawn stays on dry land; corrupt saves ─────
+const clean = await S(() => {
+  const ctx = window.__game.ctx;
+  const veg = ctx.get('vegetation');
+  const tree = veg.trees[1];
+  for (let i = 0; i < 20 && tree.hp > 0; i++) tree.target.hit(0, 'stone_axe', tree.target.position);
+  const felled = tree.hp <= 0;
+  // A save without the vegetation slice must not keep the tree felled in memory.
+  const raw = JSON.parse(localStorage.getItem('tidebound.save.v1'));
+  delete raw.data.vegetation;
+  window.__goodSave = localStorage.getItem('tidebound.save.v1');
+  localStorage.setItem('tidebound.save.v1', JSON.stringify(raw));
+  const ok = ctx.get('save').continueGame();
+  localStorage.setItem('tidebound.save.v1', window.__goodSave);
+  return { felled, ok, back: tree.hp > 0 && !!tree.collider };
+});
+check('continueGame resets state that the save does not cover', clean.felled && clean.ok && clean.back, JSON.stringify(clean));
+
+const dry = await S(() => {
+  const ctx = window.__game.ctx;
+  const w = ctx.world;
+  const b = ctx.get('building'), sv = ctx.get('survival');
+  const sp = w.landmarks.spawn;
+  // A campfire right on the waterline, with the player standing out in the sea.
+  let fx = sp.x, fz = sp.z;
+  for (let dz = 0; dz < 80; dz += 0.25) { fz = sp.z + dz; if (w.heightAt(fx, fz) < 0.35) break; }
+  ctx.get('player').teleport(fx, 0, fz + 12);
+  b.setRespawnNear(fx, w.heightAt(fx, fz), fz, 'campfire');
+  const r = sv.getRespawnPoint();
+  const ok = (p) => w.surfaceAt(p.x, p.z) !== 'water' && w.heightAt(p.x, p.z) > w.seaLevel + 0.5;
+  const shoreline = { ...r, dry: ok(r), toFire: Math.hypot(r.x - fx, r.z - fz) };
+  // A stored point out at sea (old save) falls back to the spawn beach.
+  ctx.events.emit('respawn:set', { position: { x: sp.x, y: 0, z: sp.z + 150 }, source: 'campfire' });
+  const sea = sv.getRespawnPoint();
+  return { shoreline, seaFallback: sea.x === sp.x && sea.z === sp.z };
+});
+check('campfire respawn point on the waterline is on dry land', dry.shoreline.dry && dry.shoreline.toFire < 6, JSON.stringify(dry.shoreline));
+check('respawn point in the sea falls back to the spawn beach', dry.seaFallback);
+
+const corrupt = await S(async () => {
+  const ctx = window.__game.ctx;
+  const save = ctx.get('save');
+  const good = JSON.parse(window.__goodSave);
+  good.data.survival.oxygen = 42;
+  localStorage.setItem('tidebound.save.v1', JSON.stringify(good));
+  save.continueGame();
+  const oxygen = ctx.state.survival.oxygen;
+  const bad = {
+    version: 1, savedAt: Date.now(),
+    data: {
+      save: { player: { x: 'NaN', y: null, z: {}, yaw: 'left', pitch: [] }, time: { hours: 'noon', day: -3 } },
+      sky: { hours: 'x', day: null },
+      weather: { rain: 'lots', cloudiness: null, wetness: {}, shower: { timer: 'soon', target: {} } },
+      survival: { health: 'full', hunger: null, thirst: [], stamina: {}, oxygen: 'x', respawn: { x: 'a', y: 1, z: 2 } },
+      inventory: {
+        slots: [{ item: '__proto__', count: 5 }, { item: 'wood', count: 1e9 }, { item: 'stone', count: -3 }, { item: 'flint', count: 2.7 },
+          { item: 'toString', count: 1 }, { item: 'berries', count: 'many' }, null, 7],
+        selected: 99, drops: [{ item: 'wood', count: 1, x: null, y: 0, z: 0 }, { item: 'nope', count: 1, x: 0, y: 0, z: 0 }],
+      },
+      building: { structures: [{ item: 'campfire', x: 'a', y: 0, z: 0 }, null], aboard: 'yes' },
+      props: { boulders: 'x', stones: null },
+      vegetation: { felled: 5, sticks: {} },
+      quests: { stage: 'x', tablets: 3, shards: 'temple' },
+    },
+  };
+  localStorage.setItem('tidebound.save.v1', JSON.stringify(bad));
+  const ok = save.continueGame();
+  await new Promise((r) => setTimeout(r, 600));
+  const s = ctx.state;
+  const nums = [...s.player.position.toArray(), ...s.player.feet.toArray(), s.player.yaw, s.player.pitch, s.time.hours, s.time.day,
+    s.weather.rain, s.weather.cloudiness, s.weather.wetness, ...Object.values(s.survival)];
+  const slots = s.inventory.slots.filter(Boolean).map((x) => `${x.item}:${x.count}`);
+  const res = { ok, oxygen, finite: nums.every(Number.isFinite), slots: slots.join(), selected: s.inventory.selected,
+    fires: s.campfires.length, respawn: ctx.get('survival').getRespawnPoint(), pos: s.player.position.toArray().map((v) => +v.toFixed(2)) };
+  localStorage.setItem('tidebound.save.v1', window.__goodSave);
+  save.continueGame();
+  return res;
+});
+check('saved oxygen is restored on load', corrupt.oxygen === 42, String(corrupt.oxygen));
+check('corrupt save loads without NaN in player, clock, weather or survival', corrupt.ok && corrupt.finite, JSON.stringify(corrupt.pos));
+check('corrupt inventory keeps only valid, clamped stacks', corrupt.slots === 'wood:50,flint:2' && corrupt.selected === 5 && corrupt.fires === 0, `${corrupt.slots} sel ${corrupt.selected}`);
+check('corrupt respawn point falls back to spawn', Number.isFinite(corrupt.respawn.x) && Number.isFinite(corrupt.respawn.z), JSON.stringify(corrupt.respawn));
 
 // ── 10. Light the Beacon → rescue ship → win ────────────────────────────────
 await page.evaluate(() => {

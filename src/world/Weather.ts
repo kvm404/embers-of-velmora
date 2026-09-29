@@ -226,11 +226,31 @@ export class Weather implements System {
   }
 
   load(data: unknown): void {
-    const d = data as { rain?: number; cloudiness?: number; wetness?: number; shower?: Shower };
+    const d = data as { rain?: unknown; cloudiness?: unknown; wetness?: unknown; shower?: { timer?: unknown; target?: unknown } } | null;
     const w = this.ctx.state.weather;
-    if (typeof d?.rain === 'number') w.rain = clamp(d.rain, 0, 1);
-    if (typeof d?.cloudiness === 'number') w.cloudiness = clamp(d.cloudiness, 0, 1);
-    if (typeof d?.wetness === 'number') w.wetness = clamp(d.wetness, 0, 1);
-    if (d?.shower && typeof d.shower.timer === 'number') this.shower = { timer: d.shower.timer, target: d.shower.target ?? 0 };
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    if (ok(d?.rain)) w.rain = clamp(d.rain, 0, 1);
+    if (ok(d?.cloudiness)) w.cloudiness = clamp(d.cloudiness, 0, 1);
+    if (ok(d?.wetness)) w.wetness = clamp(d.wetness, 0, 1);
+    const sh = d?.shower;
+    if (sh && ok(sh.timer)) {
+      // Longest natural wait is a dry spell of 660 s.
+      this.shower = { timer: clamp(sh.timer, 0, 660), target: ok(sh.target) ? clamp(sh.target, 0, 1) : 0 };
+      this.cloudTarget = this.shower.target > 0 ? 0.75 + this.shower.target * 0.25 : 0.3;
+    }
+  }
+
+  /** Back to the clear morning a new run starts with (new game / before loading a save). */
+  reset(): void {
+    const w = this.ctx.state.weather;
+    w.rain = 0;
+    w.cloudiness = 0.3;
+    w.wetness = 0;
+    w.lightning = 0;
+    this.shower = { timer: 150, target: 0 };
+    this.cloudTarget = 0.3;
+    this.flash = 0;
+    this.strikeTimer = 8;
+    // `raining` is left alone so update() emits 'weather:changed' if a shower was running.
   }
 }

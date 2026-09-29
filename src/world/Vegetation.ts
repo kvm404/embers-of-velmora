@@ -50,6 +50,8 @@ interface TreeRec {
   i: number;
   hp: number;
   collider: RAPIER.Collider | null;
+  /** Kept so reset() can stand a felled tree back up. */
+  desc: RAPIER.ColliderDesc;
   target: Target;
 }
 
@@ -64,6 +66,8 @@ interface PlantRec {
 interface Placement { sp: number; x: number; y: number; z: number; yaw: number; s: number }
 
 const EXTENT = 340;
+/** Index list from a save slice; anything that is not an array reads as empty. */
+const list = (v: unknown): number[] => (Array.isArray(v) ? v : []);
 const TREE_CELL = 5;
 const PLANT_CELL = 2;
 
@@ -93,6 +97,8 @@ export class Vegetation implements System {
   private falling!: FallingTrees;
   private leaves!: LeafFx;
   private readonly felled = new Set<number>();
+  /** Bush matrices as scattered (stripBush shrinks them; reset() restores). */
+  private bushMatrices!: Float32Array;
   private readonly cull = new CullTracker();
   private readonly mtx = new THREE.Matrix4();
   private readonly v3 = new THREE.Vector3();
@@ -132,6 +138,7 @@ export class Vegetation implements System {
 
     for (const sp of this.species) sp.layer.build(ctx.scene, this.mats);
     for (const l of [this.fern, this.bush, this.berries, this.clump, this.flower]) l.build(ctx.scene, this.mats);
+    this.bushMatrices = this.bush.matrices.slice();
     this.coconuts.build(this.mats);
     this.sticks.build(this.mats);
     this.layers = [...this.species.map((s) => s.layer), this.fern, this.bush, this.berries, this.clump, this.flower, this.coconuts.layer, this.sticks.layer];
@@ -379,7 +386,7 @@ export class Vegetation implements System {
       .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
       .setCollisionGroups(interactionGroups(Groups.STATIC, 0xffff));
     const collider = this.ctx.physics.world.createCollider(desc);
-    const rec: TreeRec = { sp: p.sp, i, hp: sp.hp, collider, target: null as unknown as Target };
+    const rec: TreeRec = { sp: p.sp, i, hp: sp.hp, collider, desc, target: null as unknown as Target };
     rec.target = {
       kind: sp.kind, label: sp.label, material: 'wood',
       position: { x: p.x, y: p.y + 1.2, z: p.z },
@@ -403,13 +410,8 @@ export class Vegetation implements System {
       const s = L.radius[b.i] / Models.BUSH_RADIUS;
       const pos = { x: L.px[b.i], y: L.py[b.i] + 0.5 * s, z: L.pz[b.i] };
       b.collider = sensor(pos.x, pos.y, pos.z, 0.75 * s);
-      const berry = b.berry >= 0;
-      b.target = {
-        kind: berry ? 'berry_bush' : 'bush', label: berry ? 'Berry Bush' : 'Bush', material: 'plant', position: pos,
-        interactLabel: berry ? 'Pick berries' : 'Gather fiber',
-        interact: () => this.gatherBush(b),
-        hit: () => this.gatherBush(b, true),
-      };
+      b.target = { kind: 'bush', label: 'Bush', material: 'plant', position: pos };
+      this.freshBushTarget(b);
       targets.register(b.collider, b.target);
     }
     for (const g of this.clumps) {
@@ -426,6 +428,17 @@ export class Vegetation implements System {
     }
   }
 
+  /** Prompt and actions of an untouched bush (with berries if it has any). */
+  private freshBushTarget(b: PlantRec): void {
+    const berry = b.berry >= 0;
+    Object.assign(b.target, {
+      kind: berry ? 'berry_bush' : 'bush', label: berry ? 'Berry Bush' : 'Bush',
+      interactLabel: berry ? 'Pick berries' : 'Gather fiber',
+      interact: () => this.gatherBush(b),
+      hit: () => this.gatherBush(b, true),
+    });
+  }
+
   // ───────────────────────────── harvesting ─────────────────────────────
 
   private hitTree(rec: TreeRec, tool: ItemId | null, point: { x: number; y: number; z: number }): void {
@@ -437,7 +450,9 @@ export class Vegetation implements System {
     L.shake(rec.i, dx, dz);
     this.emitCrownLeaves(sp, rec.i, 7);
     this.ctx.events.emit('harvest:hit', { kind: sp.kind, position: point, material: 'wood' });
-    const chop = tool ? ITEMS[tool].tool?.chop ?? 0 : 0;
+    // Only the required tool fells a tree; anything else just shakes it.
+    const req = rec.target.requires;
+    const chop = tool && (!req || tool === req) ? ITEMS[tool].tool?.chop ?? 0 : 0;
     if (chop <= 0) return;
     rec.hp -= chop;
     if (rec.hp <= 0) this.fell(rec, dx, dz, false);
@@ -567,11 +582,50 @@ export class Vegetation implements System {
     };
   }
 
+  /** Regrow everything harvested this run (new game / before loading a save). */
+  reset(): void {
+    if (!this.mats) return;
+    const { physics, targets } = this.ctx;
+    this.falling.clear();
+    for (const t of this.trees) {
+      const sp = this.species[t.sp];
+      t.hp = sp.hp;
+      if (t.collider) continue;
+      t.collider = physics.world.createCollider(t.desc);
+      targets.register(t.collider, t.target);
+      sp.layer.alive[t.i] = 1;
+      sp.layer.markDirty();
+    }
+    this.felled.clear();
+    for (const b of this.bushes) {
+      if (b.berry >= 0) this.berries.alive[b.berry] = 1;
+      if (b.stripped) {
+        b.stripped = false;
+        this.bush.matrices.set(this.bushMatrices.subarray(b.i * 16, b.i * 16 + 16), b.i * 16);
+      }
+      this.freshBushTarget(b);
+    }
+    this.bush.markDirty();
+    this.berries.markDirty();
+    for (const g of this.clumps) {
+      g.stripped = false;
+      if (g.collider) continue;
+      const p = g.target.position;
+      g.collider = physics.world.createCollider(physics.R.ColliderDesc.ball(0.42).setTranslation(p.x, p.y, p.z).setSensor(true)
+        .setCollisionGroups(interactionGroups(Groups.TRIGGER, Groups.PLAYER)));
+      targets.register(g.collider, g.target);
+      this.clump.alive[g.i] = 1;
+    }
+    this.clump.markDirty();
+    this.coconuts.reset();
+    this.sticks.reset();
+  }
+
   load(data: unknown): void {
     const d = data as Partial<Record<'felled' | 'bushes' | 'berries' | 'clumps' | 'coconuts' | 'sticks', number[]>>;
     if (!this.mats || !d) return;
-    for (const k of d.felled ?? []) { const t = this.trees[k]; if (t && t.hp > 0) this.fell(t, 1, 0, true); }
-    for (const k of d.berries ?? []) {
+    for (const k of list(d.felled)) { const t = this.trees[k]; if (t && t.hp > 0) this.fell(t, 1, 0, true); }
+    for (const k of list(d.berries)) {
       const b = this.bushes[k];
       if (b && b.berry >= 0) {
         this.berries.alive[b.berry] = 0;
@@ -579,10 +633,10 @@ export class Vegetation implements System {
         b.target.interactLabel = 'Gather fiber';
       }
     }
-    for (const k of d.bushes ?? []) { const b = this.bushes[k]; if (b && !b.stripped) this.stripBush(b); }
-    for (const k of d.clumps ?? []) { const g = this.clumps[k]; if (g) this.gatherClump(g, true); }
-    for (const k of d.coconuts ?? []) this.coconuts.collect(k, true);
-    for (const k of d.sticks ?? []) this.sticks.collect(k, true);
+    for (const k of list(d.bushes)) { const b = this.bushes[k]; if (b && !b.stripped) this.stripBush(b); }
+    for (const k of list(d.clumps)) { const g = this.clumps[k]; if (g) this.gatherClump(g, true); }
+    for (const k of list(d.coconuts)) this.coconuts.collect(k, true);
+    for (const k of list(d.sticks)) this.sticks.collect(k, true);
     this.berries.markDirty();
   }
 

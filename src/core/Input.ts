@@ -90,7 +90,9 @@ export class Input {
   }
 
   isDown(a: Action): boolean {
-    return this.bindings[a].some((k) => this.down.has(k));
+    // Plain loop: called several times per frame, so no closure per call.
+    for (const k of this.bindings[a]) if (this.down.has(k)) return true;
+    return false;
   }
 
   wasPressed(a: Action): boolean {
@@ -101,14 +103,21 @@ export class Input {
     return this.bindings[a].some((k) => this.released.has(k));
   }
 
-  /** Movement axis in [-1,1] (x = strafe, y = forward). */
-  moveAxis(): { x: number; y: number } {
-    if (!this.enabled) return { x: 0, y: 0 };
+  /**
+   * Movement axis in [-1,1] (x = strafe, y = forward). Returns a shared object
+   * that is overwritten on the next call; read it, don't keep it.
+   */
+  moveAxis(): Readonly<{ x: number; y: number }> {
+    const a = this.axis;
+    if (!this.enabled) { a.x = 0; a.y = 0; return a; }
     const x = (this.isDown('right') ? 1 : 0) - (this.isDown('left') ? 1 : 0);
     const y = (this.isDown('forward') ? 1 : 0) - (this.isDown('back') ? 1 : 0);
     const len = Math.hypot(x, y) || 1;
-    return { x: x / len, y: y / len };
+    a.x = x / len;
+    a.y = y / len;
+    return a;
   }
+  private readonly axis = { x: 0, y: 0 };
 
   endFrame(): void {
     this.pressed.clear();

@@ -63,6 +63,9 @@ const sep = new THREE.Vector3();
 const ali = new THREE.Vector3();
 const coh = new THREE.Vector3();
 const d = new THREE.Vector3();
+/** Per-member neighbour sums for one school: sep xyz, ali xyz, coh xyz, count. */
+const NB = 10;
+let nb = new Float64Array(SCHOOL_SIZE * NB);
 
 /**
  * Schools of reef fish in the shallows and silver fish in the lagoon. Classic
@@ -300,24 +303,42 @@ export class Fish implements Species {
     const scared = s.scare > 0;
     const maxSpeed = scared ? 4.2 : 1.1;
     const n = s.members.length;
+    // Neighbour sums, one pass over each pair (a < b) applied to both fish.
+    // Every fish sees its neighbours as they were at the start of the step.
+    if (nb.length < n * NB) nb = new Float64Array(n * NB);
+    nb.fill(0, 0, n * NB);
+    for (let a = 0; a < n; a++) {
+      const f = this.fish[s.members[a]];
+      if (!f.active) continue;
+      const ka = a * NB;
+      for (let b = a + 1; b < n; b++) {
+        const o = this.fish[s.members[b]];
+        if (!o.active) continue;
+        const dx = f.pos.x - o.pos.x, dy = f.pos.y - o.pos.y, dz = f.pos.z - o.pos.z;
+        const l2 = dx * dx + dy * dy + dz * dz;
+        if (l2 > 9) continue;
+        const kb = b * NB;
+        nb[ka + 9]++; nb[kb + 9]++;
+        if (l2 < 0.36) {
+          const k = 1 / Math.max(l2, 0.02);
+          nb[ka] += dx * k; nb[ka + 1] += dy * k; nb[ka + 2] += dz * k;
+          nb[kb] -= dx * k; nb[kb + 1] -= dy * k; nb[kb + 2] -= dz * k;
+        }
+        nb[ka + 3] += o.vel.x; nb[ka + 4] += o.vel.y; nb[ka + 5] += o.vel.z;
+        nb[kb + 3] += f.vel.x; nb[kb + 4] += f.vel.y; nb[kb + 5] += f.vel.z;
+        nb[ka + 6] += o.pos.x; nb[ka + 7] += o.pos.y; nb[ka + 8] += o.pos.z;
+        nb[kb + 6] += f.pos.x; nb[kb + 7] += f.pos.y; nb[kb + 8] += f.pos.z;
+      }
+    }
     for (let a = 0; a < n; a++) {
       const f = this.fish[s.members[a]];
       if (!f.active) continue;
       if (f.puppet) { this.draw(f, pl); continue; }
-      sep.set(0, 0, 0); ali.set(0, 0, 0); coh.set(0, 0, 0);
-      let cnt = 0;
-      for (let b = 0; b < n; b++) {
-        if (a === b) continue;
-        const o = this.fish[s.members[b]];
-        if (!o.active) continue;
-        d.subVectors(f.pos, o.pos);
-        const l2 = d.lengthSq();
-        if (l2 > 9) continue;
-        cnt++;
-        if (l2 < 0.36) sep.addScaledVector(d, 1 / Math.max(l2, 0.02));
-        ali.add(o.vel);
-        coh.add(o.pos);
-      }
+      const ka = a * NB;
+      sep.set(nb[ka], nb[ka + 1], nb[ka + 2]);
+      ali.set(nb[ka + 3], nb[ka + 4], nb[ka + 5]);
+      coh.set(nb[ka + 6], nb[ka + 7], nb[ka + 8]);
+      const cnt = nb[ka + 9];
       acc.set(0, 0, 0);
       if (cnt > 0) {
         acc.addScaledVector(sep, 0.35);

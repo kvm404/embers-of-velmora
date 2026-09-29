@@ -102,6 +102,11 @@ export class Creatures implements System {
     for (const [k, s] of this.species) if (!kind || k === kind) s.clear();
   }
 
+  /** Despawn everything; populations refill around the player (new game / load). */
+  reset(): void {
+    this.clear();
+  }
+
   dispose(): void {
     for (const s of this.species.values()) s.dispose();
     this.species.clear();

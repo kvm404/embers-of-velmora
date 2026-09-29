@@ -95,6 +95,11 @@ export class FallingTrees {
     if (i >= 0) this.falls.splice(i, 1);
   }
 
+  /** Drop every falling tree immediately (new game / load). */
+  clear(): void {
+    while (this.falls.length) this.remove(this.falls[0]);
+  }
+
   get active(): number {
     return this.falls.length;
   }

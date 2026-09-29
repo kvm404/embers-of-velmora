@@ -9,6 +9,7 @@ import type { Particles, Emitter } from '../fx/Particles';
 import { ITEMS, type ItemId } from './Items';
 import type { Inventory } from './Inventory';
 import { campfireModel, shelterModel, raftModel } from './Models';
+import { dryPointNear, isDryLand } from '../world/dryLand';
 
 export type Placeable = 'campfire' | 'shelter' | 'raft';
 const PLACEABLES: readonly Placeable[] = ['campfire', 'shelter', 'raft'];
@@ -23,6 +24,7 @@ const RAFT_SPEED = 4.2;
 const RAFT_ACCEL = 0.9;
 const RAFT_TURN = 1.1;
 const CAMPFIRE_LIGHTS = 2;
+const NO_AXIS = { x: 0, y: 0 } as const;
 const RAW_TO_COOKED: Array<[ItemId, ItemId]> = [['raw_fish', 'cooked_fish'], ['raw_crab', 'cooked_crab'], ['raw_meat', 'cooked_meat']];
 
 interface Structure {
@@ -293,20 +295,25 @@ export class Building implements System {
 
   private setRespawnNear(x: number, y: number, z: number, source: 'campfire' | 'shelter', yaw = 0): void {
     const { world, state, events } = this.ctx;
-    let px: number, pz: number;
+    let spot: { x: number; y: number; z: number } | null;
     if (source === 'shelter') {
-      // Just in front of the open side.
-      px = x - Math.sin(yaw) * 1.3;
-      pz = z - Math.cos(yaw) * 1.3;
+      // Just in front of the open side, else somewhere clear of the frame.
+      const px = x - Math.sin(yaw) * 1.3, pz = z - Math.cos(yaw) * 1.3;
+      spot = isDryLand(world, px, pz)
+        ? { x: px, y: world.heightAt(px, pz), z: pz }
+        : dryPointNear(world, x, z, [2.8, 4.5], Math.atan2(-Math.cos(yaw), -Math.sin(yaw)));
     } else {
-      // Beside the fire, on the side the player is standing.
+      // Beside the fire, preferring the side the player is standing on.
       const dx = state.player.feet.x - x, dz = state.player.feet.z - z;
-      const l = Math.hypot(dx, dz) || 1;
-      px = x + (dx / l) * 1.7;
-      pz = z + (dz / l) * 1.7;
+      spot = dryPointNear(world, x, z, [1.7, 2.8, 4.5], Math.atan2(dz, dx));
     }
-    const py = Math.max(world.heightAt(px, pz), y);
-    events.emit('respawn:set', { position: { x: px, y: py, z: pz }, source });
+    if (!spot) {
+      // Nowhere dry next to it (a campfire on a sandbar): keep waking on the beach.
+      const s = world.landmarks.spawn;
+      events.emit('respawn:set', { position: { x: s.x, y: s.y, z: s.z }, source: 'spawn' });
+      return;
+    }
+    events.emit('respawn:set', { position: { x: spot.x, y: Math.max(spot.y, y), z: spot.z }, source });
   }
 
   private cookOrRest(s: Structure): void {
@@ -422,7 +429,7 @@ export class Building implements System {
     const p = state.player;
     const pos = s.group.position;
     const vel = s.vel!;
-    const axis = state.paused || !input.enabled ? { x: 0, y: 0 } : input.moveAxis();
+    const axis = state.paused || !input.enabled ? NO_AXIS : input.moveAxis();
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);
     const tx = (-sin * axis.y + cos * axis.x) * RAFT_SPEED;
     const tz = (-cos * axis.y - sin * axis.x) * RAFT_SPEED;
@@ -557,10 +564,12 @@ export class Building implements System {
   }
 
   load(data: unknown): void {
-    const d = data as Partial<BuildingSave>;
+    const d = (data ?? {}) as Partial<BuildingSave>;
     this.reset();
-    for (const s of d.structures ?? []) {
-      if (PLACEABLES.includes(s.item)) this.place(s.item, s.x, s.y, s.z, s.yaw, { silent: true });
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    for (const s of Array.isArray(d.structures) ? d.structures : []) {
+      if (!s || !PLACEABLES.includes(s.item) || !ok(s.x) || !ok(s.y) || !ok(s.z)) continue;
+      this.place(s.item, s.x, s.y, s.z, ok(s.yaw) ? s.yaw : 0, { silent: true });
     }
     const a = d.aboard ?? -1;
     if (a >= 0 && this.structures[a]?.item === 'raft') this.board(this.structures[a]);

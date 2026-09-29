@@ -31,6 +31,8 @@ export class PickupLayer {
   readonly targets: Target[] = [];
   /** Indices already collected (for saves). */
   readonly collected = new Set<number>();
+  /** Collider descriptions, kept so reset() can put collected pickups back. */
+  private readonly descs: RAPIER.ColliderDesc[] = [];
   private readonly mtx = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly s = new THREE.Vector3();
@@ -71,6 +73,7 @@ export class PickupLayer {
         .setSensor(true)
         .setCollisionGroups(interactionGroups(Groups.TRIGGER, Groups.PLAYER));
       const col = physics.world.createCollider(desc);
+      this.descs.push(desc);
       const target: Target = {
         kind: d.kind, label: d.label, material: d.material, position: pos,
         interactLabel: 'Pick up', reach: 3,
@@ -92,5 +95,19 @@ export class PickupLayer {
     this.layer.markDirty();
     this.collected.add(i);
     if (!silent) this.ctx.events.emit('inventory:add', { item: this.def.item, count: this.def.count });
+  }
+
+  /** Put every collected pickup back (new game / before loading a save). */
+  reset(): void {
+    const { physics, targets } = this.ctx;
+    for (const i of this.collected) {
+      if (this.colliders[i]) continue;
+      const col = physics.world.createCollider(this.descs[i]);
+      targets.register(col, this.targets[i]);
+      this.colliders[i] = col;
+      this.layer.alive[i] = 1;
+    }
+    this.collected.clear();
+    this.layer.markDirty();
   }
 }

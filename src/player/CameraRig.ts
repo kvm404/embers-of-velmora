@@ -16,6 +16,7 @@ export class CameraRig implements System {
   private fovKick = 0;
   private shake = 0;
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly right = new THREE.Vector3();
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -49,7 +50,7 @@ export class CameraRig implements System {
 
     camera.position.copy(p.position);
     camera.position.y += bobY - this.landDip + swim;
-    const right = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+    const right = this.right.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
     camera.position.addScaledVector(right, bobX);
 
     this.euler.set(p.pitch + shakeY, p.yaw + shakeX, Math.cos(this.bobPhase * 0.5) * 0.004 * this.bobAmp + swim * 0.1);

@@ -16,8 +16,11 @@ interface WorldSave {
   time: { hours: number; day: number };
 }
 
-/** Anything with a `reset()` (inventory, survival, building, quests). */
+/** Anything with a `reset()` that puts it back to the start of a run. */
 interface Resettable { reset(): void }
+
+/** Systems holding run-scoped state; each has a `reset()` back to a fresh run. */
+const RUN_SYSTEMS = ['props', 'vegetation', 'weather', 'creatures', 'building', 'inventory', 'survival', 'quests'];
 
 /**
  * Persists the run to localStorage through `Game.saveAll()` / `loadAll()`.
@@ -92,6 +95,8 @@ export class Save implements System {
     const f = this.read();
     if (!f) return false;
     try {
+      // Start from a fresh run so slices missing from the save don't keep stale state.
+      this.resetRun();
       this.game.loadAll(f.data);
     } catch (err) {
       console.warn('[save] corrupt save, starting fresh', err);
@@ -106,9 +111,18 @@ export class Save implements System {
   }
 
   newGame(): void {
-    const { state, world, events } = this.ctx;
+    const { events } = this.ctx;
     try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
-    for (const name of ['building', 'inventory', 'survival', 'quests']) {
+    this.resetRun();
+    this.timer = 0;
+    events.emit('screen:fade', { to: 0, seconds: 0.8 });
+    events.emit('game:loaded', { fresh: true });
+  }
+
+  /** Put every run-scoped system, the clock and the player back to the start of a run. */
+  private resetRun(): void {
+    const { state, world } = this.ctx;
+    for (const name of RUN_SYSTEMS) {
       const s = this.ctx.get(name) as unknown as Partial<Resettable> | undefined;
       s?.reset?.();
     }
@@ -120,9 +134,6 @@ export class Save implements System {
     pc?.teleport(spawn.x, spawn.y + 0.5, spawn.z);
     state.player.yaw = 0;
     state.player.pitch = 0;
-    this.timer = 0;
-    events.emit('screen:fade', { to: 0, seconds: 0.8 });
-    events.emit('game:loaded', { fresh: true });
   }
 
   update(dt: number): void {
@@ -143,7 +154,7 @@ export class Save implements System {
   }
 
   load(data: unknown): void {
-    const d = data as Partial<WorldSave>;
+    const d = (data ?? {}) as Partial<WorldSave>;
     const { state, world } = this.ctx;
     const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     if (d.time && ok(d.time.hours) && ok(d.time.day)) {
