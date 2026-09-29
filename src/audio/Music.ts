@@ -1,6 +1,6 @@
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
-import type { AudioEngine } from './AudioEngine';
+import { listen, type AudioEngine } from './AudioEngine';
 import { Composer, type Mood } from './Composer';
 import { creatureClass } from './sounds';
 
@@ -35,18 +35,18 @@ export class Music implements System {
       this.composer.start(ac.currentTime + 0.3);
     });
     const ev = ctx.events;
-    ev.on('game:start', () => this.composer?.setMood(this.desiredMood()));
-    ev.on('creature:alert', ({ kind, position }) => this.threat(kind, position, DANGER_HOLD.alert));
-    ev.on('creature:attack', ({ kind, position }) => this.threat(kind, position, DANGER_HOLD.attack));
-    ev.on('player:damaged', ({ source }) => {
-      if (/boar|stalker|creature|bite/.test(source)) this.raiseDanger(DANGER_HOLD.attack);
+    listen(ev, 'game:start', () => this.composer?.setMood(this.desiredMood()));
+    listen(ev, 'creature:alert', ({ kind, position }) => this.threat(kind, position, DANGER_HOLD.alert));
+    listen(ev, 'creature:attack', ({ kind, position }) => this.threat(kind, position, DANGER_HOLD.attack));
+    listen(ev, 'player:damaged', ({ source }) => {
+      if (/boar|stalker|creature|bite/.test(source ?? '')) this.raiseDanger(DANGER_HOLD.attack);
     });
-    ev.on('creature:died', () => {
+    listen(ev, 'creature:died', () => {
       this.dangerHold = Math.min(this.dangerHold, 4);
     });
-    ev.on('lore:found', () => this.composer?.stinger('discovery'));
-    ev.on('shard:collected', ({ total }) => this.composer?.stinger('shard', undefined, total));
-    ev.on('beacon:lit', () => {
+    listen(ev, 'lore:found', () => this.composer?.stinger('discovery'));
+    listen(ev, 'shard:collected', ({ total }) => this.composer?.stinger('shard', undefined, total));
+    listen(ev, 'beacon:lit', () => {
       // Climax now, the finale once it has rung out (game:win follows ~14 s later).
       if (this.won) return;
       this.won = true;
@@ -56,18 +56,18 @@ export class Music implements System {
       this.composer?.stinger('beacon');
       this.finaleIn = 6.5;
     });
-    ev.on('game:loaded', () => this.reset());
-    ev.on('player:died', () => {
+    listen(ev, 'game:loaded', () => this.reset());
+    listen(ev, 'player:died', () => {
       this.dangerHold = 0;
       this.composer?.setDanger(0);
       this.composer?.stinger('death');
       this.silentHold = 14;
       this.composer?.setMood('silent', true);
     });
-    ev.on('player:respawn', () => {
+    listen(ev, 'player:respawn', () => {
       this.silentHold = Math.min(this.silentHold, 3);
     });
-    ev.on('game:win', () => {
+    listen(ev, 'game:win', () => {
       // Normally the beacon already started the finale; this covers a win without it.
       if (this.won) return;
       this.won = true;
@@ -77,7 +77,8 @@ export class Music implements System {
     });
   }
 
-  private threat(kind: string, pos: { x: number; y: number; z: number }, hold: number): void {
+  private threat(kind: string, pos: { x: number; y: number; z: number } | undefined, hold: number): void {
+    if (!pos) return;
     const c = creatureClass(kind);
     if (c !== 'boar' && c !== 'stalker' && c !== 'other') return;
     const p = this.ctx.state.player.position;

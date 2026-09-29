@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
-import type { THREEVec } from '../core/Events';
-import { Vox, makeWideReverb } from './dsp';
+import type { THREEVec, EventBus, GameEvents } from '../core/Events';
+import { Vox, makeSpace, audioTier, type AudioTier } from './dsp';
 import { makePanner, setPannerPos } from './beds';
 
 /** `direct` bypasses the underwater muffle (heard *as* underwater / inside your head). */
@@ -34,11 +34,30 @@ interface Active {
   bus: BusName;
 }
 
+/**
+ * Subscribe an audio handler that tolerates malformed payloads: a missing
+ * payload becomes `{}`, and a handler that still fails (a missing field
+ * reaching an AudioParam, say) only skips its sound with a warning instead of
+ * throwing into the event bus.
+ */
+export function listen<K extends keyof GameEvents>(bus: EventBus, type: K, fn: (payload: GameEvents[K]) => void): void {
+  bus.on(type, (payload) => {
+    try {
+      fn((payload ?? {}) as GameEvents[K]);
+    } catch (err) {
+      console.warn(`[audio] ignored malformed '${String(type)}' payload`, err);
+    }
+  });
+}
+
 /** Perceptual slider curve: 0..1 slider -> linear gain. */
 const curve = (x: number): number => Math.max(0, Math.min(1, x)) ** 2;
 
 /** Trim so the three layers sit together at equal slider positions. */
 const TRIM = { sfx: 0.9, amb: 0.75, music: 0.55, ui: 0.8 };
+
+/** [total voices, ambient (priority 0) voices] per tier. */
+const VOICES: Record<AudioTier, [number, number]> = { high: [40, 10], medium: [32, 8], low: [24, 5] };
 
 /**
  * Owns the AudioContext and the mix:
@@ -79,23 +98,29 @@ export class AudioEngine implements System {
   private active: Active[] = [];
   private readyFns: Array<(ac: AudioContext) => void> = [];
   private maxVoices = 40;
+  /** Cap on priority-0 (ambient) voices within maxVoices. */
+  private maxAmbient = 10;
   private muffled = -1;
-  private lastSettings = [-1, -1, -1];
+  private lastSettings = [-1, -1, -1, -1];
   private duck = 1;
   private hrtf = true;
+  /** Audio cost tier from ctx.quality.level (read once; quality changes reload the page). */
+  tier: AudioTier = 'high';
   private readonly fwd = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly gestureEvents = ['pointerdown', 'keydown', 'touchend', 'mousedown'] as const;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
-    this.hrtf = ctx.quality.level !== 'low';
-    this.maxVoices = ctx.quality.level === 'low' ? 24 : 40;
+    this.tier = audioTier(ctx.quality.level);
+    this.hrtf = this.tier !== 'low';
+    this.maxVoices = VOICES[this.tier][0];
+    this.maxAmbient = VOICES[this.tier][1];
     const unlock = () => this.unlock();
     for (const e of this.gestureEvents) window.addEventListener(e, unlock, { capture: true, passive: true });
-    ctx.events.on('game:start', unlock);
-    ctx.events.on('settings:changed', () => this.applySettings());
-    ctx.events.on('screen:fade', ({ to, seconds }) => {
+    listen(ctx.events, 'game:start', unlock);
+    listen(ctx.events, 'settings:changed', () => this.applySettings());
+    listen(ctx.events, 'screen:fade', ({ to, seconds }) => {
       if (!this.ac) return;
       const k = Math.max(0, Math.min(1, to));
       this.fadeGain.gain.setTargetAtTime(1 - 0.85 * k, this.ac.currentTime, Math.max(0.05, seconds / 3));
@@ -181,10 +206,7 @@ export class AudioEngine implements System {
     // One shared convolution "space" (convolvers are the most expensive node
     // here, so there is exactly one). World sends pass through their own
     // muffle so the room also goes dull underwater; music sends go straight in.
-    const hq = this.ctx.quality.level !== 'low';
-    const space = makeWideReverb(ac, hq
-      ? { seconds: 2.4, predelay: 0.02, brightStart: 7500, brightEnd: 1100, early: 10 }
-      : { seconds: 1.5, predelay: 0.02, brightStart: 7000, brightEnd: 1000, early: 8 });
+    const space = makeSpace(ac, this.tier);
     space.output.connect(g(0.9)).connect(this.master);
     this.sendMuffle = ac.createBiquadFilter();
     this.sendMuffle.type = 'lowpass';
@@ -224,12 +246,15 @@ export class AudioEngine implements System {
     this.lastSettings[0] = s.master;
     this.lastSettings[1] = s.music;
     this.lastSettings[2] = s.sfx;
+    this.lastSettings[3] = s.ambience;
     const now = this.ac.currentTime;
     this.master.gain.setTargetAtTime(curve(s.master), now, 0.05);
     this.buses.music.gain.setTargetAtTime(curve(s.music) * TRIM.music, now, 0.05);
     this.buses.sfx.gain.setTargetAtTime(curve(s.sfx) * TRIM.sfx, now, 0.05);
-    this.buses.amb.gain.setTargetAtTime(curve(s.sfx) * TRIM.amb, now, 0.05);
+    this.buses.amb.gain.setTargetAtTime(curve(s.ambience) * TRIM.amb, now, 0.05);
     this.buses.ui.gain.setTargetAtTime(curve(s.sfx) * TRIM.ui, now, 0.05);
+    // In-head sounds (underwater pressure, low-oxygen heartbeat) stay on effects:
+    // turning ambience down must not hide a survival warning.
     this.direct.gain.setTargetAtTime(curve(s.sfx) * TRIM.amb, now, 0.05);
   }
 
@@ -282,6 +307,13 @@ export class AudioEngine implements System {
 
   /** Make room for a voice of `priority`: steal the oldest lower/equal-priority voice if full. */
   private reserve(priority: number): boolean {
+    if (priority === 0) {
+      // Ambient calls are optional: past their own cap a new one is simply
+      // skipped (cutting a bird mid-song would be audible, skipping one is not).
+      let n = 0;
+      for (const a of this.active) if (a.priority === 0) n++;
+      if (n >= this.maxAmbient) return false;
+    }
     if (this.active.length < this.maxVoices) return true;
     let idx = -1;
     for (let i = 0; i < this.active.length; i++) {
@@ -330,7 +362,7 @@ export class AudioEngine implements System {
     const { state } = this.ctx;
     const s = state.settings;
     const ls = this.lastSettings;
-    if (s.master !== ls[0] || s.music !== ls[1] || s.sfx !== ls[2]) this.applySettings();
+    if (s.master !== ls[0] || s.music !== ls[1] || s.sfx !== ls[2] || s.ambience !== ls[3]) this.applySettings();
     this.setMuffle(state.player.underwater ? 1 : !state.player.alive ? 0.5 : 0);
     const duck = state.paused && state.started ? 0.45 : 1;
     if (duck !== this.duck) {
@@ -347,6 +379,8 @@ export class AudioEngine implements System {
     const p = cam.position;
     this.fwd.set(0, 0, -1).applyQuaternion(cam.quaternion);
     this.up.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    // Never hand a non-finite pose to the listener (AudioParams throw on NaN).
+    if (!Number.isFinite(p.x + p.y + p.z + this.fwd.x + this.fwd.y + this.fwd.z + this.up.x + this.up.y + this.up.z)) return;
     if (l.positionX) {
       l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z;
       l.forwardX.value = this.fwd.x; l.forwardY.value = this.fwd.y; l.forwardZ.value = this.fwd.z;
