@@ -312,16 +312,26 @@ export class Inventory implements System {
   }
 
   load(data: unknown): void {
-    const d = data as Partial<InventorySave>;
+    const d = (data ?? {}) as Partial<InventorySave>;
     this.clear();
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    const isItem = (v: unknown): v is ItemId => typeof v === 'string' && Object.hasOwn(ITEMS, v);
+    /** Whole count clamped to the item's stack size, or 0 when unusable. */
+    const count = (item: ItemId, v: unknown) => (ok(v) ? Math.min(Math.floor(v), ITEMS[item].stack) : 0);
     if (Array.isArray(d.slots)) {
       for (let i = 0; i < SLOT_COUNT; i++) {
-        const s = d.slots[i];
-        this.slots[i] = s && ITEMS[s.item as ItemId] && s.count > 0 ? { item: s.item, count: s.count } : null;
+        const s = d.slots[i] as Partial<ItemStack> | null | undefined;
+        const n = s && isItem(s.item) ? count(s.item, s.count) : 0;
+        this.slots[i] = s && isItem(s.item) && n >= 1 ? { item: s.item, count: n } : null;
       }
     }
-    this.ctx.state.inventory.selected = Math.max(0, Math.min(HOTBAR - 1, d.selected ?? 0));
-    for (const dr of d.drops ?? []) if (ITEMS[dr.item]) this.spawnDrop(dr.item, dr.count, dr);
+    const sel = d.selected;
+    this.ctx.state.inventory.selected = ok(sel) ? Math.max(0, Math.min(HOTBAR - 1, Math.floor(sel))) : 0;
+    for (const dr of Array.isArray(d.drops) ? d.drops : []) {
+      if (!dr || !isItem(dr.item) || !ok(dr.x) || !ok(dr.y) || !ok(dr.z)) continue;
+      const n = count(dr.item, dr.count);
+      if (n >= 1) this.spawnDrop(dr.item, n, dr);
+    }
     this.changed();
   }
 

@@ -154,7 +154,7 @@ export class Save implements System {
   }
 
   load(data: unknown): void {
-    const d = data as Partial<WorldSave>;
+    const d = (data ?? {}) as Partial<WorldSave>;
     const { state, world } = this.ctx;
     const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     if (d.time && ok(d.time.hours) && ok(d.time.day)) {

@@ -698,20 +698,21 @@ export class Quests implements System {
   }
 
   load(data: unknown): void {
-    const d = data as Partial<QuestSave>;
+    const d = (data ?? {}) as Partial<QuestSave>;
     this.reset(true);
-    this.stage = Math.max(0, Math.min(STAGES.length - 1, d.stage ?? 0));
+    const stage = typeof d.stage === 'number' && Number.isFinite(d.stage) ? Math.floor(d.stage) : 0;
+    this.stage = Math.max(0, Math.min(STAGES.length - 1, stage));
     if (d.crateOpened) {
       this.openCrateSilently();
     }
     this.hasAxe = !!d.axe;
     this.builtFire = !!d.campfire;
-    for (const t of d.tablets ?? []) this.tabletsRead.add(t);
-    for (const id of d.shards ?? []) {
+    for (const t of Array.isArray(d.tablets) ? d.tablets : []) this.tabletsRead.add(t);
+    for (const id of Array.isArray(d.shards) ? d.shards : []) {
       const s = this.shards.find((x) => x.id === id);
       if (s) this.collectShard(s, true);
     }
-    for (const s of d.seen ?? []) this.seen.add(s);
+    for (const s of Array.isArray(d.seen) ? d.seen : []) this.seen.add(s);
     if (d.beaconLit) this.lightBeacon(true);
     if (d.won) {
       this.won = true;
