@@ -302,7 +302,9 @@ export class Props implements System, BlockerSource {
     const pl = this.ctx.state.player.position;
     rec.layer.shake(rec.i, rec.target.position.x - pl.x, rec.target.position.z - pl.z, 0.2);
     this.ctx.events.emit('harvest:hit', { kind: 'boulder', position: point, material: 'stone' });
-    const mine = tool ? ITEMS[tool].tool?.mine ?? 0 : 0;
+    // Only the required tool breaks stone; anything else just knocks on it.
+    const req = rec.target.requires;
+    const mine = tool && (!req || tool === req) ? ITEMS[tool].tool?.mine ?? 0 : 0;
     if (mine <= 0) return;
     rec.hp -= mine;
     this.ctx.events.emit('inventory:add', { item: 'stone', count: 1 });

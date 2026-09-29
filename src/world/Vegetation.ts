@@ -450,7 +450,9 @@ export class Vegetation implements System {
     L.shake(rec.i, dx, dz);
     this.emitCrownLeaves(sp, rec.i, 7);
     this.ctx.events.emit('harvest:hit', { kind: sp.kind, position: point, material: 'wood' });
-    const chop = tool ? ITEMS[tool].tool?.chop ?? 0 : 0;
+    // Only the required tool fells a tree; anything else just shakes it.
+    const req = rec.target.requires;
+    const chop = tool && (!req || tool === req) ? ITEMS[tool].tool?.chop ?? 0 : 0;
     if (chop <= 0) return;
     rec.hp -= chop;
     if (rec.hp <= 0) this.fell(rec, dx, dz, false);
