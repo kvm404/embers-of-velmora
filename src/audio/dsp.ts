@@ -16,12 +16,15 @@ export const mtof = (m: number): number => 440 * Math.pow(2, (m - 69) / 12);
 /** Smallest positive value for exponential ramps. */
 export const EPS = 0.0001;
 
-// ── buffer cache (per context) ───────────────────────────────────────────────
-const caches = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+// ── buffer cache (per sample rate) ───────────────────────────────────────────
+// AudioBuffers are not tied to the context that made them, so every context at
+// the same rate (the live one, pre-render and test contexts) shares one set of
+// noise and texture loops instead of regenerating them in JS.
+const caches = new Map<number, Map<string, AudioBuffer>>();
 
 export function cached(ac: BaseAudioContext, key: string, make: () => AudioBuffer): AudioBuffer {
-  let m = caches.get(ac);
-  if (!m) caches.set(ac, (m = new Map()));
+  let m = caches.get(ac.sampleRate);
+  if (!m) caches.set(ac.sampleRate, (m = new Map()));
   let b = m.get(key);
   if (!b) m.set(key, (b = make()));
   return b;
@@ -94,6 +97,25 @@ export function monoNoiseBuffer(ac: BaseAudioContext, color: NoiseColor): AudioB
   });
 }
 
+// ── control-rate automation ──────────────────────────────────────────────────
+
+/**
+ * Switch params to k-rate (one value per 128-sample block). An automated
+ * a-rate BiquadFilter recomputes its coefficients every sample, about 4x the
+ * cost of a static one; at k-rate it updates every 2.9 ms, which is inaudible
+ * for slow sweeps (pads, beds, vibrato). Fast percussive sweeps stay a-rate.
+ */
+export function kRate(...params: AudioParam[]): void {
+  for (const p of params) {
+    try { p.automationRate = 'k-rate'; } catch { /* unsupported or fixed-rate param */ }
+  }
+}
+
+export function kRateFilter<T extends BiquadFilterNode>(f: T): T {
+  kRate(f.frequency, f.Q, f.gain, f.detune);
+  return f;
+}
+
 // ── Vox: a one-shot voice builder ────────────────────────────────────────────
 
 /**
@@ -162,13 +184,14 @@ export class Vox {
     return g;
   }
 
-  filter(type: BiquadFilterType, freq: number, Q = 0.707, gainDb = 0): BiquadFilterNode {
+  /** `slow`: k-rate params, for filters whose sweeps last longer than ~50 ms. */
+  filter(type: BiquadFilterType, freq: number, Q = 0.707, gainDb = 0, slow = false): BiquadFilterNode {
     const f = this.ac.createBiquadFilter();
     f.type = type;
     f.frequency.value = Math.min(freq, this.ac.sampleRate * 0.45);
     f.Q.value = Q;
     f.gain.value = gainDb;
-    return f;
+    return slow ? kRateFilter(f) : f;
   }
 
   pan(v: number): StereoPannerNode {
@@ -250,6 +273,72 @@ export class Vox {
     }
     this.end = at + 0.12;
   }
+}
+
+// ── pre-rendered one-shots ───────────────────────────────────────────────────
+
+const renders = new WeakMap<BaseAudioContext, Map<string, AudioBuffer | null>>();
+
+/**
+ * A recipe rendered once per context into a mono buffer (asynchronously, on an
+ * OfflineAudioContext at the same sample rate), for sounds that repeat many
+ * times: music percussion, plucks, footsteps. Returns null until the render is
+ * ready, and the caller synthesizes live meanwhile. Playing the buffer costs
+ * one source and one gain instead of a dozen oscillators, filters and
+ * envelopes per hit. `recipe` is rendered at unit gain and starts at time 0;
+ * randomized recipes get variety from several keys (round-robin variants).
+ */
+export function prerendered(ac: BaseAudioContext, key: string, seconds: number, recipe: (v: Vox) => void): AudioBuffer | null {
+  let m = renders.get(ac);
+  if (!m) renders.set(ac, (m = new Map()));
+  const hit = m.get(key);
+  if (hit !== undefined) return hit;
+  m.set(key, null);
+  const store = m;
+  try {
+    const off = new OfflineAudioContext(1, Math.ceil(seconds * ac.sampleRate), ac.sampleRate);
+    recipe(new Vox(off, off.destination, 0));
+    off.startRendering().then((b) => store.set(key, trimTail(ac, b)), () => { /* keep synthesizing live */ });
+  } catch { /* no OfflineAudioContext: live synthesis only */ }
+  return null;
+}
+
+/** Drop the silent tail (below -80 dB) so cached one-shots hold only what they play. */
+function trimTail(ac: BaseAudioContext, b: AudioBuffer): AudioBuffer {
+  const d = b.getChannelData(0);
+  let end = d.length - 1;
+  while (end > 0 && Math.abs(d[end]) < 1e-4) end--;
+  const len = Math.min(d.length, end + 1 + Math.floor(b.sampleRate * 0.01));
+  if (len >= d.length - 64) return b;
+  const out = ac.createBuffer(1, Math.max(1, len), b.sampleRate);
+  out.copyToChannel(d.subarray(0, len), 0);
+  return out;
+}
+
+/** Random variant index in [0, n), never the same as the previous pick for `key`. */
+const lastPick = new Map<string, number>();
+export function variant(key: string, n: number): number {
+  const prev = lastPick.get(key) ?? -1;
+  let k = Math.floor(Math.random() * n);
+  if (k === prev && n > 1) k = (k + 1 + Math.floor(Math.random() * (n - 1))) % n;
+  lastPick.set(key, k);
+  return k;
+}
+
+/**
+ * Play `key` from the pre-render cache at `at` with gain `peak` through `dest`
+ * (default the voice output). Returns false (and starts the render) when the
+ * buffer is not ready yet, so the caller can fall back to live synthesis.
+ */
+export function playPrerendered(v: Vox, key: string, seconds: number, at: number, peak: number, recipe: (v: Vox) => void,
+  dest: AudioNode = v.out): boolean {
+  const buf = prerendered(v.ac, key, seconds, recipe);
+  if (!buf) return false;
+  const src = v.buffer(buf, at, buf.duration, 1, false);
+  const g = v.gain(peak);
+  src.connect(g);
+  g.connect(dest);
+  return true;
 }
 
 /** Exponential frequency sweep helper. */
@@ -334,6 +423,28 @@ export function makeWideReverb(ac: BaseAudioContext, o: IrOptions): { input: Aud
   conv.connect(delay);
   delay.connect(split, 0, 1);
   return { input: conv, output: split };
+}
+
+/** Audio cost tier. `ultra` shares `high`; the game reloads on a quality change. */
+export type AudioTier = 'low' | 'medium' | 'high';
+
+export function audioTier(level: string): AudioTier {
+  return level === 'low' ? 'low' : level === 'medium' ? 'medium' : 'high';
+}
+
+/**
+ * The shared room per tier. Convolver cost scales with IR length, and the
+ * last half second of a 2.4 s tail sits 50-60 dB down, under the beds.
+ */
+export const SPACE: Record<AudioTier, IrOptions> = {
+  high: { seconds: 2.4, predelay: 0.02, brightStart: 7500, brightEnd: 1100, early: 10 },
+  medium: { seconds: 1.8, predelay: 0.02, brightStart: 7500, brightEnd: 1100, early: 10 },
+  low: { seconds: 1.2, predelay: 0.02, brightStart: 7000, brightEnd: 1000, early: 8 },
+};
+
+/** The engine's shared reverb (also used by the offline renders and the CPU estimate). */
+export function makeSpace(ac: BaseAudioContext, tier: string): { input: AudioNode; output: AudioNode } {
+  return makeWideReverb(ac, SPACE[audioTier(tier)]);
 }
 
 export function makeReverb(ac: BaseAudioContext, o: IrOptions): ConvolverNode {

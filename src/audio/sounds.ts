@@ -1,5 +1,5 @@
 import type { SurfaceType } from '../world/types';
-import { Vox, rr, jit, pick, chance, sweep, wanderCurve, type NoiseColor } from './dsp';
+import { Vox, rr, jit, pick, chance, sweep, wanderCurve, playPrerendered, variant, type NoiseColor } from './dsp';
 
 /**
  * Sound-effect recipes. Each takes a Vox (which carries the context, start
@@ -152,7 +152,20 @@ export function formantVoice(v: Vox, s: VoiceSpec): void {
 
 // ── footsteps & movement ─────────────────────────────────────────────────────
 
+/**
+ * Footsteps are the most frequent sound in the game, so each surface/gait is
+ * rendered as a handful of round-robin variants (never the same one twice in
+ * a row) and played back from a buffer.
+ */
+const STEP_VARIANTS = 6;
+
 export function footstep(v: Vox, surface: SurfaceType, sprint: boolean, weight = 1): void {
+  const id = `${surface}:${sprint ? 1 : 0}`;
+  const k = variant(`step:${id}`, STEP_VARIANTS);
+  if (!playPrerendered(v, `step:${id}:${k}`, 0.8, v.t, weight, (o) => footstepLive(o, surface, sprint, 1))) footstepLive(v, surface, sprint, weight);
+}
+
+function footstepLive(v: Vox, surface: SurfaceType, sprint: boolean, weight: number): void {
   const t = v.t;
   const k = (sprint ? 1.3 : 1) * weight;
   const sp = sprint ? 0.85 : 1;

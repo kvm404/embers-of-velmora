@@ -1,4 +1,4 @@
-import { Vox, rr, jit, mtof, sweep } from './dsp';
+import { Vox, rr, jit, mtof, sweep, kRate, playPrerendered, prerendered, variant } from './dsp';
 import { bell, VOWEL } from './sounds';
 
 /**
@@ -25,8 +25,8 @@ export function pad(v: Vox, at: number, notes: number[], dur: number, peak: numb
     }
     p.connect(bus);
   }
-  const lp1 = v.filter('lowpass', 300, 0.6);
-  const lp2 = v.filter('lowpass', 300, 0.6);
+  const lp1 = v.filter('lowpass', 300, 0.6, 0, true);
+  const lp2 = v.filter('lowpass', 300, 0.6, 0, true);
   const top = 450 + 1500 * bright;
   for (const lp of [lp1, lp2]) {
     lp.frequency.setValueAtTime(260, at);
@@ -89,6 +89,8 @@ export function flute(v: Vox, at: number, m: number, dur: number, peak: number):
   vib.connect(vg); vg.connect(o.frequency);
   const tri = v.osc('triangle', f, at, dur + 0.4);
   vg.connect(tri.frequency);
+  // Vibrato at 5 Hz needs no per-sample pitch updates.
+  kRate(o.frequency, tri.frequency);
   const mix = v.gain(1);
   o.connect(mix);
   const tg = v.gain(0.25);
@@ -107,6 +109,7 @@ export function bowed(v: Vox, at: number, m: number, dur: number, peak: number, 
   const vib = v.osc('sine', rr(5, 6), at, dur + rel + 0.2);
   const vg = v.gain(f * 0.006);
   vib.connect(vg); vg.connect(o.frequency);
+  kRate(o.frequency);
   const mix = v.gain(1);
   v.chain(o, v.filter('lowpass', Math.min(2200, f * 6), 0.7), mix);
   const n = v.noise('pink', at, dur + rel + 0.2);
@@ -122,6 +125,33 @@ export function bowed(v: Vox, at: number, m: number, dur: number, peak: number, 
   }
   const attack = Math.min(dur * 0.6, tremolo > 0 ? 0.4 : 1.4);
   v.chain(pre, v.filter('peaking', f * 2.5, 1, 4), v.ahr(at, attack, Math.max(0, dur - attack), rel, peak), v.out);
+}
+
+/**
+ * The danger layer's tremolo tritone (two bowed strings). Rendered once with a
+ * long hold; each use plays it from the start and applies the same release the
+ * recipe would (ahr: time constant release / 5) at its own length.
+ */
+const STRINGS_HOLD = 7.5;
+const STRINGS_RELEASE = 1.5;
+export function dangerStrings(v: Vox, at: number, dur: number): void {
+  const live = (o: Vox, t: number, d: number) => {
+    bowed(o, t, 50, d, 0.035, 0.8);
+    bowed(o, t, 56, d, 0.028, 0.8);
+  };
+  const buf = dur <= STRINGS_HOLD
+    ? prerendered(v.ac, 'dangerStrings', STRINGS_HOLD + STRINGS_RELEASE + 0.4, (o) => live(o, 0, STRINGS_HOLD))
+    : null;
+  if (!buf) {
+    live(v, at, dur);
+    return;
+  }
+  const src = v.buffer(buf, at, dur + STRINGS_RELEASE + 0.2, 1, false);
+  const g = v.gain(1);
+  g.gain.setValueAtTime(1, at + dur);
+  g.gain.setTargetAtTime(0, at + dur, STRINGS_RELEASE / 5);
+  src.connect(g);
+  g.connect(v.out);
 }
 
 /**
@@ -146,6 +176,7 @@ export function choir(v: Vox, at: number, notes: number[], dur: number, peak: nu
       depth.gain.linearRampToValueAtTime(f * 0.008, st + 0.8);
       lfo.connect(depth);
       depth.connect(o.frequency);
+      kRate(o.frequency);
       v.chain(o, v.ahr(st, attack, hold, release, 1), v.pan(rr(-0.4, 0.4)), mix);
     }
   }
@@ -170,17 +201,22 @@ export function horn(v: Vox, at: number, m: number, dur: number, peak: number): 
   const mix = v.gain(0.5);
   v.osc('sawtooth', f, at, dur + 0.6, -4).connect(mix);
   v.osc('sawtooth', f, at, dur + 0.6, 5).connect(mix);
-  const lp = v.filter('lowpass', 300, 1.2);
+  const lp = v.filter('lowpass', 300, 1.2, 0, true);
   lp.frequency.setValueAtTime(300, at);
   lp.frequency.linearRampToValueAtTime(Math.min(4000, f * 5), at + 0.12);
   lp.frequency.setTargetAtTime(Math.min(2500, f * 3), at + 0.15, 0.3);
   v.chain(mix, lp, v.ahr(at, 0.1, Math.max(0.05, dur - 0.1), 0.45, peak), v.out);
 }
 
+/** Deterministic, so one cached render per pitch plays back identically. */
 export function bassPluck(v: Vox, at: number, m: number, peak: number): void {
+  if (!playPrerendered(v, `pluck:${m}`, 0.75, at, peak, (o) => bassPluckLive(o, 0, m, 1))) bassPluckLive(v, at, m, peak);
+}
+
+function bassPluckLive(v: Vox, at: number, m: number, peak: number): void {
   const f = mtof(m);
   const o = v.osc('sawtooth', f, at, 0.7);
-  const lp = v.filter('lowpass', 1200, 4);
+  const lp = v.filter('lowpass', 1200, 4, 0, true);
   sweep(lp.frequency, at, 1400, 180, 0.25);
   v.chain(o, lp, v.perc(at, 0.004, 0.55, peak), v.out);
   const s = v.osc('sine', f, at, 0.7);
@@ -195,12 +231,26 @@ export function softBass(v: Vox, at: number, m: number, dur: number, peak: numbe
 
 // ── percussion ───────────────────────────────────────────────────────────────
 
+// Percussion is cached as a few round-robin renders per instrument (their
+// recipes only jitter pitch and noise slightly): one source per hit.
+const PERC_VARIANTS = 4;
+
 export function shaker(v: Vox, at: number, peak: number): void {
+  const k = variant('shaker', PERC_VARIANTS);
+  if (!playPrerendered(v, `shaker:${k}`, 0.13, at, peak, (o) => shakerLive(o, 0, 1))) shakerLive(v, at, peak);
+}
+
+function shakerLive(v: Vox, at: number, peak: number): void {
   const n = v.noise('white', at, 0.12);
   v.chain(n, v.filter('highpass', 5500, 0.7), v.filter('bandpass', 8000, 0.8), v.ahr(at, 0.012, 0.01, 0.05, peak), v.out);
 }
 
 export function handDrum(v: Vox, at: number, high: boolean, peak: number, slap = 0.3): void {
+  const k = variant(`hand:${high}`, PERC_VARIANTS);
+  if (!playPrerendered(v, `hand:${high ? 1 : 0}:${slap}:${k}`, 0.42, at, peak, (o) => handDrumLive(o, 0, high, 1, slap))) handDrumLive(v, at, high, peak, slap);
+}
+
+function handDrumLive(v: Vox, at: number, high: boolean, peak: number, slap: number): void {
   const f = high ? jit(330, 0.03) : jit(190, 0.03);
   const o = v.osc('sine', f * 1.3, at, 0.4);
   o.frequency.setValueAtTime(f * 1.3, at);
@@ -211,6 +261,11 @@ export function handDrum(v: Vox, at: number, high: boolean, peak: number, slap =
 }
 
 export function frameDrum(v: Vox, at: number, peak: number): void {
+  const k = variant('frame', PERC_VARIANTS);
+  if (!playPrerendered(v, `frame:${k}`, 0.55, at, peak, (o) => frameDrumLive(o, 0, 1))) frameDrumLive(v, at, peak);
+}
+
+function frameDrumLive(v: Vox, at: number, peak: number): void {
   const o = v.osc('sine', 75, at, 0.5);
   sweep(o.frequency, at, 80, 50, 0.2);
   v.chain(o, v.perc(at, 0.002, 0.4, peak), v.out);
@@ -219,6 +274,11 @@ export function frameDrum(v: Vox, at: number, peak: number): void {
 }
 
 export function taiko(v: Vox, at: number, peak: number): void {
+  const k = variant('taiko', PERC_VARIANTS);
+  if (!playPrerendered(v, `taiko:${k}`, 1.05, at, peak, (o) => taikoLive(o, 0, 1))) taikoLive(v, at, peak);
+}
+
+function taikoLive(v: Vox, at: number, peak: number): void {
   const o = v.osc('sine', 60, at, 1);
   sweep(o.frequency, at, jit(62, 0.03), 38, 0.35);
   v.chain(o, v.perc(at, 0.002, 0.8, peak), v.out);

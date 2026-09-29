@@ -390,11 +390,7 @@ export class Composer {
     }
     if (step === 0 && bar % 2 === 0) {
       const v = this.voice('danger', t, true);
-      if (v) {
-        const d = this.stepDur * 32;
-        I.bowed(v, t, 50, d, 0.035, 0.8);
-        I.bowed(v, t, 56, d, 0.028, 0.8);
-      }
+      if (v) I.dangerStrings(v, t, this.stepDur * 32);
     }
     if (bar % 4 === 3 && step >= 12) {
       const v = this.voice('danger', t, true);
