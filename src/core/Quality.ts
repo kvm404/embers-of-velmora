@@ -43,7 +43,26 @@ export function loadQuality(): QualitySettings {
     const stored = localStorage.getItem(KEY) as QualityLevel | null;
     if (stored && stored in QUALITY_PRESETS) return { ...QUALITY_PRESETS[stored] };
   } catch { /* storage unavailable */ }
-  return { ...QUALITY_PRESETS.high };
+  return { ...QUALITY_PRESETS[detectDefaultLevel()] };
+}
+
+/**
+ * First-run preset from the GPU name. Integrated GPUs get Low, known discrete
+ * GPUs get High, and anything unknown or masked (Brave, Firefox RFP) gets Medium.
+ * Adaptive resolution (fx/AdaptiveResolution) fine-tunes from there.
+ */
+function detectDefaultLevel(): QualityLevel {
+  let name = '';
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    if (gl && ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)).toLowerCase();
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  } catch { /* no WebGL2; the game will report it */ }
+  if (/swiftshader|llvmpipe|software/.test(name)) return 'low';
+  if (/nvidia|geforce|rtx|radeon rx|radeon pro|apple m[2-9]|apple m1 (pro|max|ultra)/.test(name)) return 'high';
+  if (/intel|uhd|iris|mali|adreno|powervr|vega|radeon\(tm\) graphics|apple/.test(name)) return 'low';
+  return 'medium';
 }
 
 export function saveQuality(level: QualityLevel): void {

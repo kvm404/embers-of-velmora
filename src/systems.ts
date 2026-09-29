@@ -18,6 +18,7 @@ import { Save } from './gameplay/Save';
 import { DevTools } from './gameplay/DevTools';
 import { Particles } from './fx/Particles';
 import { PostFX } from './fx/PostFX';
+import { AdaptiveResolution } from './fx/AdaptiveResolution';
 import { Creatures } from './creatures/Creatures';
 import { Hud } from './ui/Hud';
 import { InventoryUi } from './ui/InventoryUi';
@@ -74,4 +75,5 @@ export function registerSystems(game: Game): void {
   // ── fx ─────────────────────────────────────────────
   game.add(new Particles());
   game.add(new PostFX());
+  game.add(new AdaptiveResolution());
 }
