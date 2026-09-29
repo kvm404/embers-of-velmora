@@ -8,7 +8,7 @@ import { ParticlePool, emitInto } from '../fx/Particles';
 import type { Building } from '../gameplay/Building';
 import type { CameraRig } from './CameraRig';
 import { clamp, lerp } from '../utils/noise';
-import { armSkinGeometry, skinMaterial, sleeveGeometry, thumbnail } from './armModel';
+import { armSkinGeometry, skinMaterial, sleeveGeometry, thumbnail, type HandPose } from './armModel';
 
 /**
  * First-person arms holding the equipped item.
@@ -80,22 +80,47 @@ function sampleKeys(keys: Key[], t: number, out: Pose): boolean {
   return false;
 }
 
-/** Where each kind of item sits in the fist (socket space). */
-function holdFor(id: ItemId): { p: [number, number, number]; r: [number, number, number]; s: number } {
-  switch (id) {
-    case 'stone_axe': return { p: [0, 0, 0], r: [-0.25, 0, 0.05], s: 1 };
-    case 'spear': return { p: [0, 0, 0], r: [-1.25, 0.05, 0.08], s: 1 };
-    case 'torch': return { p: [0, -0.07, 0], r: [-0.72, 0.1, 0.22], s: 1 };
-    case 'water_flask': case 'water_flask_full': return { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0], s: 1 };
-    case 'sun_shard': return { p: [0, 0.05, -0.02], r: [0.3, 0.5, 0], s: 0.5 };
-    case 'coconut': return { p: [0, 0.05, -0.03], r: [0.2, 0.4, 0], s: 0.62 };
-    case 'raw_fish': case 'cooked_fish': return { p: [0.02, 0.05, -0.03], r: [0.2, 1.4, 0.3], s: 1 };
-    case 'wood': return { p: [0, 0.02, -0.02], r: [0.3, 0, 1.2], s: 1 };
-    default: return { p: [0, 0.055, -0.025], r: [0.2, 0.4, 0], s: 1 };
-  }
+interface ArmPose { p: THREE.Vector3; r: THREE.Euler }
+type V3 = [number, number, number];
+/** Rest pose for one item: right (and left) arm transforms in view space, and the item in the fist. */
+interface HoldPose { R: [...V3, ...V3]; L?: [...V3, ...V3]; hold?: { p: V3; r: V3; s?: number } }
+
+/**
+ * Arm space has the grip vertical through the fist, fingers wrapping toward -Z,
+ * the back of the hand at +X and the elbow at +Z. A positive roll (rz) pronates
+ * the forearm so the back of the hand and the knuckles turn up toward the camera
+ * (and a held handle leans in toward the centre of the screen). Item rotations in
+ * the fist stay small around X/Z, so handles run along the grip channel instead
+ * of cutting through the fingers; spinning around the handle (Y) is free.
+ * The left arm mirrors the right, so its ry and rz are negated.
+ */
+const LEFT_TUCKED: HoldPose['R'] = [-0.21, -0.2, -0.43, 0.4, -0.28, -0.1];
+const FOOD: HoldPose = { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.55], hold: { p: [0, 0.058, -0.022], r: [0.2, 0.4, 0] } };
+const POSES: Partial<Record<ItemId | 'empty' | 'placeable', HoldPose>> = {
+  empty: { R: [0.25, -0.172, -0.39, 0.7, 0.6, 1.4], L: [-0.25, -0.172, -0.39, 0.7, -0.6, -1.4] },
+  placeable: { R: [0.13, -0.195, -0.38, 0.75, 0.9, 1.2], L: [-0.13, -0.195, -0.38, 0.75, -0.9, -1.2] },
+  stone_axe: { R: [0.22, -0.155, -0.4, 0.55, 0.35, 0.8], hold: { p: [0, 0, 0], r: [-0.4, 0.9, 0] } },
+  spear: { R: [0.2, -0.17, -0.4, 0.3, 0.2, 0.7], hold: { p: [0, 0, 0], r: [-1.25, 0.05, 0.08] } },
+  torch: { R: [0.21, -0.16, -0.41, 0.4, 0.3, 0.6], hold: { p: [0, -0.07, 0], r: [-0.15, 0, 0] } },
+  water_flask: { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.5], hold: { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0] } },
+  water_flask_full: { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.5], hold: { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0] } },
+  sun_shard: { ...FOOD, hold: { p: [0, 0.05, -0.02], r: [0.3, 0.5, 0], s: 0.5 } },
+  coconut: { ...FOOD, hold: { p: [0, 0.05, -0.03], r: [0.2, 0.4, 0], s: 0.62 } },
+  raw_fish: { ...FOOD, hold: { p: [0.02, 0.05, -0.03], r: [0.2, 1.4, 0.3] } },
+  cooked_fish: { ...FOOD, hold: { p: [0.02, 0.05, -0.03], r: [0.2, 1.4, 0.3] } },
+  wood: { R: [0.2, -0.15, -0.42, 0.45, 0.3, 0.55], hold: { p: [0, 0.03, -0.035], r: [0.2, 0.3, 1.35], s: 0.8 } },
+};
+
+function poseFor(id: ItemId | null): HoldPose {
+  if (!id) return POSES.empty!;
+  if (ITEMS[id].category === 'placeable') return POSES.placeable!;
+  return POSES[id] ?? FOOD;
 }
 
+const toArm = (a: HoldPose['R']): ArmPose => ({ p: new THREE.Vector3(a[0], a[1], a[2]), r: new THREE.Euler(a[3], a[4], a[5]) });
+
 const SKIN = 0xc48a68;
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 export class ViewModel implements System {
   readonly name = 'viewmodel';
@@ -118,6 +143,11 @@ export class ViewModel implements System {
   private nailMat: THREE.MeshPhysicalMaterial | null = null;
   private cloth: THREE.MeshStandardMaterial | null = null;
   private flameAnchor: THREE.Object3D | null = null;
+  /** Per arm: the skin and thumbnail meshes, whose geometry swaps between grip and relaxed hands. */
+  private hands: { skin: THREE.Mesh; nail: THREE.Mesh }[] = [];
+  private handPose: HandPose | null = null;
+  /** Rest scale of the held model (eating shrinks it from here). */
+  private heldScale = 1;
   // lights
   private hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4632, 1);
   private sun = new THREE.DirectionalLight(0xfff1d6, 2);
@@ -151,9 +181,10 @@ export class ViewModel implements System {
   private readonly v = new THREE.Vector3();
   private readonly v2 = new THREE.Vector3();
   private readonly qInv = new THREE.Quaternion();
+  private readonly qa = new THREE.Quaternion();
   private readonly size = new THREE.Vector2();
-  private readonly baseR = { p: new THREE.Vector3(0.2, -0.185, -0.42), r: new THREE.Euler(0.36, 0.26, 0.1) };
-  private readonly baseL = { p: new THREE.Vector3(-0.21, -0.2, -0.43), r: new THREE.Euler(0.4, -0.28, -0.1) };
+  private baseR: ArmPose = toArm(POSES.empty!.R);
+  private baseL: ArmPose = toArm(POSES.empty!.L!);
 
   private won = false;
 
@@ -279,18 +310,19 @@ export class ViewModel implements System {
   // ── model building ────────────────────────────────────────────────────────
   private buildArm(arm: THREE.Group, side: 1 | -1): void {
     this.skin ??= skinMaterial(SKIN);
-    this.nailMat ??= new THREE.MeshPhysicalMaterial({ color: 0xe0b3a0, roughness: 0.32, sheen: 0.2, sheenColor: new THREE.Color(1, 0.8, 0.75) });
+    // Same wrap-lit skin shader, a shade lighter and pinker, so it reads as a nail, not a white highlight.
+    this.nailMat ??= skinMaterial(0xdcaa94);
+    this.nailMat.roughness = 0.4;
     this.cloth ??= new THREE.MeshStandardMaterial({ color: 0x6f8190, roughness: 0.95, side: THREE.DoubleSide });
     // Geometry is built for the right arm; the left mirrors it (three flips the
     // winding for negative-determinant transforms).
     const body = new THREE.Group();
     body.scale.x = side;
-    body.add(new THREE.Mesh(armSkinGeometry(), this.skin));
-    const nail = thumbnail();
-    const nailMesh = new THREE.Mesh(nail.geo, this.nailMat);
+    const skinMesh = new THREE.Mesh(armSkinGeometry(), this.skin);
+    const nailMesh = new THREE.Mesh(thumbnail().geo, this.nailMat);
     nailMesh.matrixAutoUpdate = false;
-    nailMesh.matrix.copy(nail.matrix);
-    body.add(nailMesh);
+    body.add(skinMesh, nailMesh);
+    this.hands.push({ skin: skinMesh, nail: nailMesh });
     const sl = sleeveGeometry();
     body.add(new THREE.Mesh(sl.cuff, this.cloth), new THREE.Mesh(sl.sleeve, this.cloth));
     arm.add(body);
@@ -315,6 +347,9 @@ export class ViewModel implements System {
       this.held = null;
     }
     this.heldId = item;
+    const pose = poseFor(item);
+    this.baseR = toArm(pose.R);
+    this.baseL = toArm(pose.L ?? LEFT_TUCKED);
     this.flameAnchor = null;
     const { state } = this.ctx;
     if (item) {
@@ -323,12 +358,14 @@ export class ViewModel implements System {
       const def = ITEMS[item];
       if (def.category === 'placeable') {
         m.scale.setScalar(1.25);
+        this.heldScale = 1.25;
         this.twoHand.add(m);
       } else {
-        const h = holdFor(item);
+        const h = pose.hold ?? FOOD.hold!;
         m.position.set(...h.p);
         m.rotation.set(...h.r);
-        m.scale.setScalar(h.s);
+        m.scale.setScalar(h.s ?? 1);
+        this.heldScale = h.s ?? 1;
         this.socket.add(m);
       }
       this.held = m;
@@ -337,6 +374,17 @@ export class ViewModel implements System {
     const wasLit = state.player.torchLit;
     if (item === 'torch') this.setTorch(!state.player.underwater);
     else if (wasLit) this.setTorch(false);
+  }
+
+  private setHandPose(pose: HandPose): void {
+    if (pose === this.handPose) return;
+    this.handPose = pose;
+    const nail = thumbnail(pose);
+    for (const h of this.hands) {
+      h.skin.geometry = armSkinGeometry(pose);
+      h.nail.geometry = nail.geo;
+      h.nail.matrix.copy(nail.matrix);
+    }
   }
 
   setTorch(lit: boolean): void {
@@ -446,17 +494,17 @@ export class ViewModel implements System {
       const drink = this.use.kind === 'drink';
       pose.px += -0.15 * up;
       pose.py += (drink ? 0.15 : 0.11) * up;
-      pose.pz += 0.2 * up;
-      pose.rx += (drink ? 1.25 : 0.55) * up;
-      pose.rz += (drink ? 0.3 : 0.5) * up;
+      pose.pz += (drink ? 0.12 : 0.2) * up;
+      pose.rx += (drink ? 0.7 : 0.55) * up;
+      pose.rz += (drink ? -0.2 : 0.5) * up;
       if (!drink && u > 0.3 && u < 0.85) pose.py += Math.abs(Math.sin((u - 0.3) * 18)) * 0.012;
       if (this.held && !drink) {
         const s = u > 0.45 && u < 0.85 ? Math.max(0.35, 1 - (u - 0.45) * 1.6) : 1;
-        this.held.scale.setScalar(s * (ITEMS[this.heldId!]?.category === 'placeable' ? 1.25 : 1));
+        this.held.scale.setScalar(s * this.heldScale);
       }
       if (u >= dur) {
         this.use = null;
-        if (this.held) this.held.scale.setScalar(ITEMS[this.heldId!]?.category === 'placeable' ? 1.25 : 1);
+        if (this.held) this.held.scale.setScalar(this.heldScale);
       }
     }
     // Sprint & swim poses.
@@ -468,6 +516,9 @@ export class ViewModel implements System {
 
     const placeable = !!this.heldId && ITEMS[this.heldId].category === 'placeable';
     const fists = this.heldId === null;
+    // Loose half-fists when empty-handed or carrying a placeable; a closed grip on tools and the paddle.
+    // A punch clenches the fist for the length of the swing.
+    this.setHandPose((fists || placeable) && !aboard && this.swing?.style !== 'punch' ? 'relaxed' : 'grip');
 
     // Right arm.
     const R = this.armR, bR = this.baseR;
@@ -482,12 +533,8 @@ export class ViewModel implements System {
     L.visible = leftUp;
     if (leftUp) {
       const lb = fists ? Math.sin(this.bobPhase * 0.5 + 1.2) * 0.01 * this.bobAmp : 0;
-      L.position.set(bL.p.x + (placeable ? 0.06 : 0), bL.p.y + lb + (placeable ? 0.04 : 0), bL.p.z);
-      L.rotation.set(bL.r.x, bL.r.y + (placeable ? 0.5 : 0), bL.r.z);
-      if (placeable) {
-        R.position.x -= 0.06; R.position.y += 0.04;
-        R.rotation.y -= 0.5;
-      }
+      L.position.set(bL.p.x, bL.p.y + lb, bL.p.z);
+      L.rotation.set(bL.r.x, bL.r.y, bL.r.z);
     }
     this.twoHand.visible = placeable;
     this.twoHand.position.set(0, -0.2 + pose.py * 0.5, -0.42 + pose.pz * 0.5);
@@ -500,14 +547,16 @@ export class ViewModel implements System {
       const spd = vel.length();
       this.paddleT += adt * (0.6 + spd * 0.5);
       const stroke = Math.sin(this.paddleT * 2.2) * Math.min(1, spd / 2);
-      this.paddle.position.set(0.1 + stroke * 0.05, -0.22 + Math.abs(stroke) * 0.04, -0.5 - stroke * 0.1);
-      this.paddle.rotation.set(0.5 + stroke * 0.5, 0, -0.55);
-      L.position.set(-0.03 + stroke * 0.03, -0.08 + stroke * 0.04, -0.52 - stroke * 0.05);
-      L.rotation.set(0.9 + stroke * 0.3, -0.3, 0.4);
+      this.paddle.position.set(0.14 + stroke * 0.05, -0.18 + Math.abs(stroke) * 0.04, -0.52 - stroke * 0.1);
+      this.paddle.rotation.set(0.5 + stroke * 0.5, 0, 0.5);
+      // Both fists sit on the shaft (top hand left, lower hand right), gripping along it.
+      this.paddle.updateMatrix();
       R.visible = true;
       this.socket.visible = false;
-      R.position.set(0.14 + stroke * 0.06, -0.36 - stroke * 0.03, -0.46 + stroke * 0.08);
-      R.rotation.set(0.6 + stroke * 0.3, 0.2, 0.3);
+      L.position.set(0, 0.22, 0).applyMatrix4(this.paddle.matrix);
+      L.quaternion.copy(this.paddle.quaternion).multiply(this.qa.setFromAxisAngle(Y_AXIS, -0.5));
+      R.position.set(0, -0.2, 0).applyMatrix4(this.paddle.matrix);
+      R.quaternion.copy(this.paddle.quaternion).multiply(this.qa.setFromAxisAngle(Y_AXIS, 0.5));
     }
 
     this.updateLighting();

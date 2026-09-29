@@ -111,8 +111,16 @@ function wrap(phiDeg: number, r: number, y: number, dz = 0): THREE.Vector3 {
   return new THREE.Vector3(Math.cos(a) * r, y, -Math.sin(a) * r + dz);
 }
 
-function fingers(): THREE.BufferGeometry[] {
+/** 'grip' closes the fist around an item handle; 'relaxed' is the loose, empty-handed half-fist. */
+export type HandPose = 'grip' | 'relaxed';
+
+function fingers(pose: HandPose): THREE.BufferGeometry[] {
   const out: THREE.BufferGeometry[] = [];
+  const relaxed = pose === 'relaxed';
+  // Relaxed: each finger curls around a wider, imaginary cylinder and less far,
+  // cascading from a straighter index to a more curled little finger.
+  const open = [0.64, 0.7, 0.76, 0.82];
+  const spread = [1.28, 1.3, 1.3, 1.26];
   // index, middle, ring, little (top to bottom; the thumb sits on top)
   const ys = [0.027, 0.0085, -0.0095, -0.0265];
   const rs = [0.0104, 0.0108, 0.0102, 0.009];
@@ -120,19 +128,22 @@ function fingers(): THREE.BufferGeometry[] {
   for (let i = 0; i < 4; i++) {
     const y = ys[i], r = rs[i], k = reach[i];
     const dz = i === 3 ? 0.004 : 0;
+    const a = (phi: number) => (relaxed ? -35 + (phi + 35) * open[i] : phi);
+    const rr = (r0: number, j: number) => (relaxed ? r0 * lerp(1, spread[i], smooth(0, 3, j)) : r0) * k;
     const pts = [
-      wrap(-35, 0.024 * k, y, 0.012 + dz),
-      wrap(8, 0.032 * k, y, dz),
-      wrap(42, 0.036 * k, y + (i === 0 ? 0.001 : 0), dz),
-      wrap(78, 0.034 * k, y, dz),
-      wrap(108, 0.031 * k, y, dz),
-      wrap(134, 0.027 * k, y, dz),
-      wrap(156, 0.021 * k, y, dz),
+      wrap(a(-35), rr(0.024, 0), y, 0.012 + dz),
+      wrap(a(8), rr(0.032, 1), y, dz),
+      wrap(a(42), rr(0.036, 2), y + (i === 0 ? 0.001 : 0), dz),
+      wrap(a(78), rr(0.034, 3), y, dz),
+      wrap(a(108), rr(0.031, 4), y, dz),
+      wrap(a(134), rr(0.027, 5), y, dz),
+      wrap(a(156), rr(0.021, 6), y, dz),
     ];
     // Knuckles: swell at MCP (u≈0.2) and PIP (u≈0.52), slimmer between, slightly flattened.
     const radius: Radius = (u) => {
       const s = keys([[0, 1.1], [0.2, 1.2], [0.36, 0.96], [0.52, 1.05], [0.68, 0.93], [0.8, 0.96], [1, 0.86]], u) * r;
-      return [s, s * 0.93];
+      // Relaxed fingers are slimmer side to side so neighbours meet in a soft groove instead of intersecting.
+      return [s, s * (relaxed ? 0.84 : 0.93)];
     };
     // Knuckle bumps are strongest on the back (outside) of the curled finger.
     const bump: Bump = (u, th) => {
@@ -144,8 +155,17 @@ function fingers(): THREE.BufferGeometry[] {
   return out;
 }
 
-function thumb(): { geo: THREE.BufferGeometry; curve: THREE.CatmullRomCurve3 } {
-  const pts = [
+function thumb(pose: HandPose): { geo: THREE.BufferGeometry; curve: THREE.CatmullRomCurve3 } {
+  // Relaxed: the thumb lies along the side of the index finger, tip resting on
+  // its middle joint, instead of wrapping over the fingers.
+  const pts = pose === 'relaxed' ? [
+    new THREE.Vector3(0.0, 0.012, 0.05),
+    new THREE.Vector3(-0.002, 0.031, 0.03),
+    new THREE.Vector3(0.008, 0.042, 0.01),
+    new THREE.Vector3(0.019, 0.045, -0.006),
+    new THREE.Vector3(0.027, 0.043, -0.016),
+    new THREE.Vector3(0.033, 0.039, -0.022),
+  ] : [
     new THREE.Vector3(0.0, 0.012, 0.05),
     new THREE.Vector3(-0.014, 0.03, 0.027),
     new THREE.Vector3(-0.02, 0.04, 0.004),
@@ -199,29 +219,32 @@ function thenar(): THREE.BufferGeometry {
   return g;
 }
 
-let cachedSkin: THREE.BufferGeometry | null = null;
-let cachedNail: { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 } | null = null;
+const cachedSkin: Partial<Record<HandPose, THREE.BufferGeometry>> = {};
+const cachedNail: Partial<Record<HandPose, { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }>> = {};
 
 /** Skin geometry of one (right) arm: hand, fingers, thumb and forearm merged into one mesh. */
-export function armSkinGeometry(): THREE.BufferGeometry {
-  if (cachedSkin) return cachedSkin;
-  const th = thumb();
-  cachedSkin = mergeGeometries([palm(), thenar(), ...fingers(), th.geo, forearm()])!;
-  cachedSkin.name = 'arm-skin';
+export function armSkinGeometry(pose: HandPose = 'grip'): THREE.BufferGeometry {
+  const hit = cachedSkin[pose];
+  if (hit) return hit;
+  const th = thumb(pose);
+  const skin = mergeGeometries([palm(), thenar(), ...fingers(pose), th.geo, forearm()])!;
+  skin.name = `arm-skin-${pose}`;
+  cachedSkin[pose] = skin;
   // Thumbnail placed on the back of the thumb tip.
   const p = th.curve.getPointAt(0.84), t = th.curve.getTangentAt(0.84);
   const n = new THREE.Vector3().crossVectors(UP, t).normalize();
   const b = new THREE.Vector3().crossVectors(t, n).normalize(); // up-ish
-  const nailGeo = roundedBlock(0.0068, 0.0022, 0.0085, 0.8);
+  // A thin shell sunk into the thumb so only a gentle, flush nail plate shows.
+  const nailGeo = roundedBlock(0.0062, 0.0016, 0.0078, 0.85);
   const m = new THREE.Matrix4().makeBasis(n, b, t);
-  m.setPosition(p.clone().addScaledVector(b, 0.0088));
-  cachedNail = { geo: nailGeo, matrix: m };
-  return cachedSkin;
+  m.setPosition(p.clone().addScaledVector(b, 0.0079));
+  cachedNail[pose] = { geo: nailGeo, matrix: m };
+  return skin;
 }
 
-export function thumbnail(): { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 } {
-  armSkinGeometry();
-  return cachedNail!;
+export function thumbnail(pose: HandPose = 'grip'): { geo: THREE.BufferGeometry; matrix: THREE.Matrix4 } {
+  armSkinGeometry(pose);
+  return cachedNail[pose]!;
 }
 
 /** Rolled cuff and the loose sleeve beyond it (open tube; DoubleSide material). */
