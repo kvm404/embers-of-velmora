@@ -1,4 +1,4 @@
-import { crackleBuffer, cricketBuffer, dropletBuffer, noiseBuffer, monoNoiseBuffer, rr, jit, type NoiseColor } from './dsp';
+import { kRateFilter, crackleBuffer, cricketBuffer, dropletBuffer, noiseBuffer, monoNoiseBuffer, rr, jit, type NoiseColor } from './dsp';
 
 /**
  * Continuous looping textures (ocean, wind, rain, insects, fire...). A Bed
@@ -86,14 +86,18 @@ export abstract class Bed {
     this.nodes.push(n);
     return n;
   }
-  protected loop(color: NoiseColor, at: number, rate = 1, mono = false): AudioBufferSourceNode {
-    return this.loopBuf(mono ? monoNoiseBuffer(this.ac, color) : noiseBuffer(this.ac, color), at, rate);
+  protected loop(color: NoiseColor, at: number, mono = false): AudioBufferSourceNode {
+    return this.loopBuf(mono ? monoNoiseBuffer(this.ac, color) : noiseBuffer(this.ac, color), at);
   }
-  protected loopBuf(buf: AudioBuffer, at: number, rate = 1): AudioBufferSourceNode {
+  /**
+   * Looped buffer at its native rate. Any playbackRate other than exactly 1
+   * takes Chrome's interpolating path, which costs ~12x as much per source,
+   * so variety comes from random start offsets instead.
+   */
+  protected loopBuf(buf: AudioBuffer, at: number): AudioBufferSourceNode {
     const s = this.ac.createBufferSource();
     s.buffer = buf;
     s.loop = true;
-    s.playbackRate.value = rate;
     s.start(at, Math.random() * buf.duration);
     this.srcs.push(s);
     this.nodes.push(s);
@@ -114,7 +118,8 @@ export abstract class Bed {
     return g;
   }
   protected filter(type: BiquadFilterType, f: number, Q = 0.707): BiquadFilterNode {
-    const b = this.reg(this.ac.createBiquadFilter());
+    // Bed sweeps (waves, gusts, swells) take seconds: k-rate is plenty.
+    const b = this.reg(kRateFilter(this.ac.createBiquadFilter()));
     b.type = type;
     b.frequency.value = f;
     b.Q.value = Q;
@@ -266,7 +271,7 @@ export class RainBed extends Bed {
     this.washG = this.gain(0);
     this.chain(this.loop('pink', at), this.filter('highpass', 500), this.filter('lowpass', 7000), this.washG, this.out);
     this.patterG = this.gain(0);
-    this.chain(this.loopBuf(dropletBuffer(this.ac), at, jit(1, 0.05)), this.filter('highpass', 900), this.patterG, this.out);
+    this.chain(this.loopBuf(dropletBuffer(this.ac), at), this.filter('highpass', 900), this.patterG, this.out);
     this.heavyG = this.gain(0);
     this.chain(this.loop('brown', at), this.filter('lowpass', 300), this.heavyG, this.out);
     this.setIntensity(this.intensity, at);
@@ -321,7 +326,7 @@ export class CricketBed extends Bed {
     for (let i = 0; i < 3; i++) {
       const p = this.reg(this.ac.createStereoPanner());
       p.pan.value = pans[i] + rr(-0.1, 0.1);
-      this.chain(this.loopBuf(cricketBuffer(this.ac, i), at, jit(1, 0.04)), this.gain(gains[i]), p, this.out);
+      this.chain(this.loopBuf(cricketBuffer(this.ac, i), at), this.gain(gains[i]), p, this.out);
     }
     this.chain(this.loop('white', at), this.filter('bandpass', 4500, 10), this.am(32, 0.9, at), this.gain(0.6), this.out);
   }
@@ -360,8 +365,10 @@ export class LavaBed extends SpatialBed {
 
   protected build(at: number): void {
     const sink = this.makeSink();
-    this.chain(this.loop('brown', at, 0.7), this.filter('lowpass', 110), this.am(0.13, 0.3, at), this.gain(0.8), sink);
-    this.chain(this.loop('brown', at, 0.5), this.filter('lowpass', 45, 2), this.gain(0.55), sink);
+    // Brown noise is scale-invariant: the old 0.7x / 0.5x playback rates only
+    // lowered its level (by sqrt(rate)), so play at 1x (the cheap path) and trim.
+    this.chain(this.loop('brown', at), this.filter('lowpass', 110), this.am(0.13, 0.3, at), this.gain(0.8 * 0.84), sink);
+    this.chain(this.loop('brown', at), this.filter('lowpass', 45, 2), this.gain(0.55 * 0.71), sink);
     this.chain(this.loop('white', at), this.filter('bandpass', 2500, 0.5), this.gain(0.035), sink);
   }
 }
@@ -385,10 +392,10 @@ export class FireBed extends Bed {
     // A positional fire is a point source: mono loops (half the filter cost),
     // the panner gives it its place. A held torch stays stereo.
     const mono = !!this.model;
-    this.chain(this.loopBuf(crackleBuffer(this.ac, mono), at, jit(1, 0.12)), this.filter('highpass', 600), this.gain(0.5 * this.size), sink);
+    this.chain(this.loopBuf(crackleBuffer(this.ac, mono), at), this.filter('highpass', 600), this.gain(0.5 * this.size), sink);
     const flick = this.am(jit(0.7, 0.2), 0.5, at);
     const flick2 = this.am(jit(2.3, 0.2), 0.3, at);
-    this.chain(this.loop('pink', at, 1, mono), this.filter('bandpass', 500, 0.6), flick, flick2, this.gain(0.35 * this.size), sink);
+    this.chain(this.loop('pink', at, mono), this.filter('bandpass', 500, 0.6), flick, flick2, this.gain(0.35 * this.size), sink);
   }
 
   private pos: [number, number, number] | null = null;
