@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import type { THREEVec } from '../core/Events';
-import { Vox, makeWideReverb } from './dsp';
+import { Vox, makeSpace, audioTier, type AudioTier } from './dsp';
 import { makePanner, setPannerPos } from './beds';
 
 /** `direct` bypasses the underwater muffle (heard *as* underwater / inside your head). */
@@ -39,6 +39,9 @@ const curve = (x: number): number => Math.max(0, Math.min(1, x)) ** 2;
 
 /** Trim so the three layers sit together at equal slider positions. */
 const TRIM = { sfx: 0.9, amb: 0.75, music: 0.55, ui: 0.8 };
+
+/** [total voices, ambient (priority 0) voices] per tier. */
+const VOICES: Record<AudioTier, [number, number]> = { high: [40, 10], medium: [32, 8], low: [24, 5] };
 
 /**
  * Owns the AudioContext and the mix:
@@ -79,18 +82,24 @@ export class AudioEngine implements System {
   private active: Active[] = [];
   private readyFns: Array<(ac: AudioContext) => void> = [];
   private maxVoices = 40;
+  /** Cap on priority-0 (ambient) voices within maxVoices. */
+  private maxAmbient = 10;
   private muffled = -1;
   private lastSettings = [-1, -1, -1, -1];
   private duck = 1;
   private hrtf = true;
+  /** Audio cost tier from ctx.quality.level (read once; quality changes reload the page). */
+  tier: AudioTier = 'high';
   private readonly fwd = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly gestureEvents = ['pointerdown', 'keydown', 'touchend', 'mousedown'] as const;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
-    this.hrtf = ctx.quality.level !== 'low';
-    this.maxVoices = ctx.quality.level === 'low' ? 24 : 40;
+    this.tier = audioTier(ctx.quality.level);
+    this.hrtf = this.tier !== 'low';
+    this.maxVoices = VOICES[this.tier][0];
+    this.maxAmbient = VOICES[this.tier][1];
     const unlock = () => this.unlock();
     for (const e of this.gestureEvents) window.addEventListener(e, unlock, { capture: true, passive: true });
     ctx.events.on('game:start', unlock);
@@ -181,10 +190,7 @@ export class AudioEngine implements System {
     // One shared convolution "space" (convolvers are the most expensive node
     // here, so there is exactly one). World sends pass through their own
     // muffle so the room also goes dull underwater; music sends go straight in.
-    const hq = this.ctx.quality.level !== 'low';
-    const space = makeWideReverb(ac, hq
-      ? { seconds: 2.4, predelay: 0.02, brightStart: 7500, brightEnd: 1100, early: 10 }
-      : { seconds: 1.5, predelay: 0.02, brightStart: 7000, brightEnd: 1000, early: 8 });
+    const space = makeSpace(ac, this.tier);
     space.output.connect(g(0.9)).connect(this.master);
     this.sendMuffle = ac.createBiquadFilter();
     this.sendMuffle.type = 'lowpass';
@@ -285,6 +291,13 @@ export class AudioEngine implements System {
 
   /** Make room for a voice of `priority`: steal the oldest lower/equal-priority voice if full. */
   private reserve(priority: number): boolean {
+    if (priority === 0) {
+      // Ambient calls are optional: past their own cap a new one is simply
+      // skipped (cutting a bird mid-song would be audible, skipping one is not).
+      let n = 0;
+      for (const a of this.active) if (a.priority === 0) n++;
+      if (n >= this.maxAmbient) return false;
+    }
     if (this.active.length < this.maxVoices) return true;
     let idx = -1;
     for (let i = 0; i < this.active.length; i++) {

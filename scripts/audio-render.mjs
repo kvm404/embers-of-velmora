@@ -178,7 +178,7 @@ async function renderJob(name, seconds, body) {
     out.connect(ac.destination);
     const vox = (t, g = 1) => new D.Vox(ac, out, t, g);
     const composer = () => {
-      const rev = D.makeWideReverb(ac, { seconds: 2.4, predelay: 0.02, brightStart: 7500, brightEnd: 1100, early: 10 });
+      const rev = D.makeSpace(ac, 'high');
       const rg = ac.createGain(); rg.gain.value = 0.9;
       rev.output.connect(rg).connect(out);
       const send = ac.createGain(); send.gain.value = 1.3;
@@ -262,9 +262,7 @@ async function cpuScene(secs, quality, omit = []) {
     const muffle = ac.createBiquadFilter();
     muffle.frequency.value = 20000;
     world.connect(muffle).connect(master);
-    const space = D.makeWideReverb(ac, hq
-      ? { seconds: 2.4, predelay: 0.02, brightStart: 7500, brightEnd: 1100, early: 10 }
-      : { seconds: 1.5, predelay: 0.02, brightStart: 7000, brightEnd: 1000, early: 8 });
+    const space = D.makeSpace(ac, quality);
     const worldRev = g(1);
     const hallRev = g(1.3);
     if (has('rev')) { space.output.connect(g(0.9)).connect(master); worldRev.connect(space.input); hallRev.connect(space.input); }
