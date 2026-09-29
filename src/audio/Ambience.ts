@@ -1,7 +1,7 @@
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import type { THREEVec } from '../core/Events';
-import type { AudioEngine } from './AudioEngine';
+import { listen, type AudioEngine } from './AudioEngine';
 import { rr, pick, chance, clamp01 } from './dsp';
 import { SurfBed, WindBed, RainBed, InsectBed, CicadaBed, CricketBed, WaterfallBed, LavaBed, UnderwaterBed, type Bed } from './beds';
 import * as N from './nature';
@@ -67,18 +67,18 @@ export class Ambience implements System {
     if (!this.engine) return;
     this.engine.onReady((ac) => this.build(ac));
     // A loaded save can put the player anywhere: re-seat the resident birds.
-    ctx.events.on('game:loaded', () => { if (this.built) this.spawnBirds(); });
+    listen(ctx.events, 'game:loaded', () => { if (this.built) this.spawnBirds(); });
     // Real gulls (Creatures) replace the ambient ones while they are around.
-    ctx.events.on('creature:vocal', ({ sound }) => {
+    listen(ctx.events, 'creature:vocal', ({ sound }) => {
       if (sound === 'caw') this.lastCaw = performance.now();
     });
     // A shower rolls in on a gust.
-    ctx.events.on('weather:changed', ({ raining }) => {
+    listen(ctx.events, 'weather:changed', ({ raining }) => {
       const e = this.engine;
       if (raining && this.built && e?.running) this.wind.gust(e.ac!.currentTime + 0.1, 1);
     });
     // Thunder arrives distance / speed-of-sound after the flash.
-    ctx.events.on('weather:lightning', ({ distance, intensity }) => {
+    listen(ctx.events, 'weather:lightning', ({ distance, intensity }) => {
       this.lightningSeen = true;
       this.thunder(distance, clamp01(intensity));
     });

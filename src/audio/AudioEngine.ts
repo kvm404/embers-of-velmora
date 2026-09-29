@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
-import type { THREEVec } from '../core/Events';
+import type { THREEVec, EventBus, GameEvents } from '../core/Events';
 import { Vox, makeSpace, audioTier, type AudioTier } from './dsp';
 import { makePanner, setPannerPos } from './beds';
 
@@ -32,6 +32,22 @@ interface Active {
   nodes: AudioNode[];
   priority: number;
   bus: BusName;
+}
+
+/**
+ * Subscribe an audio handler that tolerates malformed payloads: a missing
+ * payload becomes `{}`, and a handler that still fails (a missing field
+ * reaching an AudioParam, say) only skips its sound with a warning instead of
+ * throwing into the event bus.
+ */
+export function listen<K extends keyof GameEvents>(bus: EventBus, type: K, fn: (payload: GameEvents[K]) => void): void {
+  bus.on(type, (payload) => {
+    try {
+      fn((payload ?? {}) as GameEvents[K]);
+    } catch (err) {
+      console.warn(`[audio] ignored malformed '${String(type)}' payload`, err);
+    }
+  });
 }
 
 /** Perceptual slider curve: 0..1 slider -> linear gain. */
@@ -102,9 +118,9 @@ export class AudioEngine implements System {
     this.maxAmbient = VOICES[this.tier][1];
     const unlock = () => this.unlock();
     for (const e of this.gestureEvents) window.addEventListener(e, unlock, { capture: true, passive: true });
-    ctx.events.on('game:start', unlock);
-    ctx.events.on('settings:changed', () => this.applySettings());
-    ctx.events.on('screen:fade', ({ to, seconds }) => {
+    listen(ctx.events, 'game:start', unlock);
+    listen(ctx.events, 'settings:changed', () => this.applySettings());
+    listen(ctx.events, 'screen:fade', ({ to, seconds }) => {
       if (!this.ac) return;
       const k = Math.max(0, Math.min(1, to));
       this.fadeGain.gain.setTargetAtTime(1 - 0.85 * k, this.ac.currentTime, Math.max(0.05, seconds / 3));

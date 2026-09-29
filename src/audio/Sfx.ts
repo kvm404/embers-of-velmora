@@ -1,7 +1,7 @@
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import type { THREEVec } from '../core/Events';
-import type { AudioEngine, BusName, PlayOptions } from './AudioEngine';
+import { listen, type AudioEngine, type BusName, type PlayOptions } from './AudioEngine';
 import type { Vox } from './dsp';
 import { rr, chance } from './dsp';
 import { FireBed } from './beds';
@@ -61,52 +61,52 @@ export class Sfx implements System {
     const st = ctx.state;
 
     // ── movement ──
-    ev.on('player:footstep', ({ surface, sprint }) => {
+    listen(ev, 'player:footstep', ({ surface, sprint }) => {
       this.stepSide = -this.stepSide;
       if (surface === 'water' && st.player.inWater) {
         this.fire('sfx', (v) => S.swimStroke(v, st.player.underwater), { priority: 2, gain: sprint ? 1.2 : 1 });
       } else {
-        this.fire('sfx', (v) => S.footstep(v, surface, sprint), { priority: 2, pan: this.stepSide * 0.08, gain: 0.9 });
+        this.fire('sfx', (v) => S.footstep(v, surface ?? 'dirt', !!sprint), { priority: 2, pan: this.stepSide * 0.08, gain: 0.9 });
       }
     });
-    ev.on('player:jump', ({ position }) => {
+    listen(ev, 'player:jump', ({ position }) => {
       const surface = ctx.world?.surfaceAt(position.x, position.z) ?? 'dirt';
       this.fire('sfx', (v) => {
         S.jump(v);
         if (!st.player.inWater) S.footstep(v, surface, true, 0.45);
       }, { priority: 2 });
     });
-    ev.on('player:land', ({ surface, velocity }) => {
-      this.fire('sfx', (v) => S.land(v, surface, velocity), { priority: 2 });
+    listen(ev, 'player:land', ({ surface, velocity }) => {
+      this.fire('sfx', (v) => S.land(v, surface ?? 'dirt', velocity ?? 5), { priority: 2 });
     });
-    ev.on('player:enterWater', () => {
+    listen(ev, 'player:enterWater', () => {
       if (this.throttle('splash', 0.3)) return;
       const k = Math.max(0.35, Math.min(1, Math.abs(st.player.velocity.y) / 8 + 0.3));
       this.fire('sfx', (v) => S.splashIn(v, k), { priority: 2 });
     });
-    ev.on('player:exitWater', () => {
+    listen(ev, 'player:exitWater', () => {
       if (this.throttle('splashOut', 0.5)) return;
       this.fire('sfx', (v) => S.splashOut(v), { priority: 2 });
     });
-    ev.on('player:underwater', ({ value }) => {
+    listen(ev, 'player:underwater', ({ value }) => {
       this.bubbleT = rr(1, 2.5);
       this.fire('sfx', (v) => (value ? S.submerge(v) : S.surfaceGasp(v)), { priority: 2 });
     });
 
     // ── tools & harvesting ──
-    ev.on('player:swing', ({ item }) => this.fire('sfx', (v) => S.swing(v, item), { priority: 2 }));
-    ev.on('player:hit', ({ kind, material, position }) => {
+    listen(ev, 'player:swing', ({ item }) => this.fire('sfx', (v) => S.swing(v, item), { priority: 2 }));
+    listen(ev, 'player:hit', ({ kind, material, position }) => {
       this.lastHit = performance.now();
       if (material !== 'none' && material !== 'metal') this.lastMaterial.set(kind, material);
       this.fire('sfx', (v) => S.hitMaterial(v, material, kind), this.at(position, 2, 4, 0.2));
     });
-    ev.on('harvest:hit', ({ kind, position, material }) => {
+    listen(ev, 'harvest:hit', ({ kind, position, material }) => {
       this.lastMaterial.set(kind, material);
       // Interaction already voiced this swing through 'player:hit'.
       if (performance.now() - this.lastHit < 120) return;
       this.fire('sfx', (v) => S.harvestHit(v, material, kind), this.at(position, 2, 4, 0.2));
     });
-    ev.on('harvest:done', ({ kind, position }) => {
+    listen(ev, 'harvest:done', ({ kind, position }) => {
       const mat = this.lastMaterial.get(kind) ?? guessMaterial(kind);
       const tree = /tree|palm|trunk|jungle/.test(kind.toLowerCase());
       this.fire('sfx', (v) => {
@@ -120,77 +120,77 @@ export class Sfx implements System {
     });
 
     // ── inventory & crafting ──
-    ev.on('item:pickup', ({ item, count }) => {
+    listen(ev, 'item:pickup', ({ item, count }) => {
       // Shards are voiced by 'shard:collected' (with the music stinger).
       if (item === 'sun_shard') return;
       if (this.throttle('pickup', 0.07)) return;
       this.fire('ui', (v) => S.pickup(v, count), { priority: 3 });
     });
-    ev.on('item:crafted', () => this.fire('ui', (v) => S.crafted(v), { priority: 3 }));
-    ev.on('item:equipped', ({ item }) => {
+    listen(ev, 'item:crafted', () => this.fire('ui', (v) => S.crafted(v), { priority: 3 }));
+    listen(ev, 'item:equipped', ({ item }) => {
       if (item) this.fire('sfx', (v) => S.equip(v), { priority: 2 });
     });
-    ev.on('build:placed', ({ position }) => this.fire('sfx', (v) => S.placed(v), this.at(position, 2, 4, 0.25)));
+    listen(ev, 'build:placed', ({ position }) => this.fire('sfx', (v) => S.placed(v), this.at(position, 2, 4, 0.25)));
 
     // ── survival ──
-    ev.on('player:eat', ({ item }) => this.fire('sfx', (v) => S.eat(v, item), { priority: 2 }));
-    ev.on('player:drink', ({ amount }) => this.fire('sfx', (v) => S.drink(v, amount), { priority: 2 }));
-    ev.on('player:damaged', ({ amount, source }) => {
+    listen(ev, 'player:eat', ({ item }) => this.fire('sfx', (v) => S.eat(v, item), { priority: 2 }));
+    listen(ev, 'player:drink', ({ amount }) => this.fire('sfx', (v) => S.drink(v, amount ?? 20), { priority: 2 }));
+    listen(ev, 'player:damaged', ({ amount, source }) => {
       if (this.throttle('hurt', 0.3)) return;
-      this.fire('sfx', (v) => S.hurt(v, amount, source), { priority: 3 });
+      this.fire('sfx', (v) => S.hurt(v, amount ?? 10, source ?? ''), { priority: 3 });
     });
-    ev.on('player:died', () => this.fire('sfx', (v) => S.died(v), { priority: 3 }));
+    listen(ev, 'player:died', () => this.fire('sfx', (v) => S.died(v), { priority: 3 }));
 
     // ── story & UI feedback ──
-    ev.on('quest:updated', () => {
+    listen(ev, 'quest:updated', () => {
       if (this.throttle('quest', 0.5)) return;
       this.fire('ui', (v) => S.questUpdated(v), { priority: 3, wet: 0.3 });
     });
-    ev.on('quest:completed', () => this.fire('ui', (v) => S.questCompleted(v), { priority: 3, wet: 0.35 }));
-    ev.on('lore:found', () => this.fire('ui', (v) => S.loreReveal(v), { priority: 3, wet: 0.4 }));
-    ev.on('toast', ({ kind }) => {
+    listen(ev, 'quest:completed', () => this.fire('ui', (v) => S.questCompleted(v), { priority: 3, wet: 0.35 }));
+    listen(ev, 'lore:found', () => this.fire('ui', (v) => S.loreReveal(v), { priority: 3, wet: 0.4 }));
+    listen(ev, 'toast', ({ kind }) => {
       if (this.throttle('toast', 0.12)) return;
       this.fire('ui', (v) => S.toastTick(v, kind), { priority: 3 });
     });
-    ev.on('ui:selectSlot', () => {
+    listen(ev, 'ui:selectSlot', () => {
       if (this.throttle('slot', 0.04)) return;
       this.fire('ui', (v) => S.uiClick(v), { priority: 3, gain: 0.6 });
     });
-    ev.on('ui:moveSlot', () => this.fire('ui', (v) => S.equip(v), { priority: 3, gain: 0.7 }));
-    ev.on('ui:dropSlot', () => this.fire('ui', (v) => S.equip(v), { priority: 3, gain: 0.9 }));
-    ev.on('ui:modal', ({ open }) => {
+    listen(ev, 'ui:moveSlot', () => this.fire('ui', (v) => S.equip(v), { priority: 3, gain: 0.7 }));
+    listen(ev, 'ui:dropSlot', () => this.fire('ui', (v) => S.equip(v), { priority: 3, gain: 0.9 }));
+    listen(ev, 'ui:modal', ({ open }) => {
       if (this.throttle('modal', 0.08)) return;
       this.fire('ui', (v) => S.uiPanel(v, open), { priority: 3 });
     });
-    ev.on('shard:collected', () => this.fire('ui', (v) => S.shardPickup(v), { priority: 3, wet: 0.3 }));
-    ev.on('item:dropped', ({ item, position }) => {
+    listen(ev, 'shard:collected', () => this.fire('ui', (v) => S.shardPickup(v), { priority: 3, wet: 0.3 }));
+    listen(ev, 'item:dropped', ({ item, position }) => {
       if (this.throttle('drop', 0.05)) return;
       this.fire('sfx', (v) => S.itemDrop(v, item), this.at(position, 2, 3, 0.15));
     });
-    ev.on('torch:toggled', ({ lit }) => this.fire('sfx', (v) => (lit ? S.torchIgnite(v) : S.torchSnuff(v)), { priority: 2 }));
-    ev.on('raft:board', () => {
+    listen(ev, 'torch:toggled', ({ lit }) => this.fire('sfx', (v) => (lit ? S.torchIgnite(v) : S.torchSnuff(v)), { priority: 2 }));
+    listen(ev, 'raft:board', () => {
       this.onRaft = true;
       this.raftT = rr(1, 2);
       this.fire('sfx', (v) => S.raftBoard(v), { priority: 2 });
     });
-    ev.on('raft:disembark', () => {
+    listen(ev, 'raft:disembark', () => {
       this.onRaft = false;
       this.fire('sfx', (v) => S.raftDisembark(v), { priority: 2 });
     });
-    ev.on('player:oxygen', ({ low }) => {
+    listen(ev, 'player:oxygen', ({ low }) => {
       this.oxygenLow = low;
       this.heartT = 0;
     });
-    ev.on('beacon:lit', ({ position }) => {
+    listen(ev, 'beacon:lit', ({ position }) => {
       this.beaconPos = { x: position.x, y: position.y + 2, z: position.z };
       this.fire('sfx', (v) => S.beaconIgnite(v), { pos: this.beaconPos, ref: 25, priority: 3, wet: 0.5 });
     });
-    ev.on('rescue:ship', ({ position }) => {
+    listen(ev, 'rescue:ship', ({ position }) => {
       const pos = { x: position.x, y: position.y + 10, z: position.z };
       this.fire('sfx', (v) => S.shipHorn(v), { pos, ref: 70, priority: 3, wet: 0.6, delay: 0.8 });
       this.fire('sfx', (v) => S.shipHorn(v), { pos, ref: 70, priority: 3, wet: 0.7, delay: 6.5, gain: 0.85 });
     });
-    ev.on('game:loaded', () => {
+    listen(ev, 'game:loaded', () => {
       this.onRaft = false;
       this.oxygenLow = false;
       this.beaconPos = null;
@@ -207,19 +207,19 @@ export class Sfx implements System {
     // 'creature:vocal' is the main creature voice. Alerts and deaths usually
     // come with a vocal in the same frame, so their generic calls wait a frame
     // and only play if no vocal from that kind turned up.
-    ev.on('creature:vocal', ({ kind, sound, position }) => {
+    listen(ev, 'creature:vocal', ({ kind, sound, position }) => {
       const p = st.player.position;
       if (Math.hypot(position.x - p.x, position.y - p.y, position.z - p.z) > VOCAL_RANGE) return;
       this.lastVocal.set(kind, performance.now());
       const ref = /bat/.test(kind) ? 2 : /crab/.test(kind) ? 1.5 : /gull/.test(kind) ? 8 : /bird/.test(kind) ? 5 : 5;
       this.fire('sfx', (v) => S.creatureVocal(v, kind, sound), this.at(position, sound === 'death' ? 2 : 1, ref, 0.25));
     });
-    ev.on('creature:alert', ({ kind, position }) => this.defer(kind, position, 'alert'));
-    ev.on('creature:attack', ({ kind, position }) => this.fire('sfx', (v) => S.creatureAttack(v, kind), this.at(position, 2, 5, 0.2)));
-    ev.on('creature:died', ({ kind, position }) => this.defer(kind, position, 'died'));
-    ev.on('player:knockback', ({ x, y, z }) => {
+    listen(ev, 'creature:alert', ({ kind, position }) => this.defer(kind, position, 'alert'));
+    listen(ev, 'creature:attack', ({ kind, position }) => this.fire('sfx', (v) => S.creatureAttack(v, kind), this.at(position, 2, 5, 0.2)));
+    listen(ev, 'creature:died', ({ kind, position }) => this.defer(kind, position, 'died'));
+    listen(ev, 'player:knockback', ({ x, y, z }) => {
       if (this.throttle('knock', 0.3)) return;
-      const k = Math.hypot(x, y, z) / 7;
+      const k = Math.hypot(x ?? 0, y ?? 0, z ?? 0) / 7;
       this.fire('sfx', (v) => S.knockback(v, k), { priority: 2 });
     });
 

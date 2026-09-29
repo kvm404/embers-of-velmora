@@ -502,6 +502,13 @@ if (!flag('skip-live')) {
       emitted.push(k);
       await wait(120);
     }
+    // Malformed payloads must not throw (console errors fail this check).
+    for (const k of order) {
+      if (k === 'game:loaded' || k === 'game:start' || k === 'screen:fade') continue;
+      events.emit(k, {});
+      events.emit(k, undefined);
+    }
+    await wait(300);
     // Every surface and material.
     for (const s of ['sand', 'wetsand', 'grass', 'dirt', 'rock', 'wood', 'water']) {
       events.emit('player:footstep', { surface: s, sprint: s === 'rock', position: near(0, 0) });
