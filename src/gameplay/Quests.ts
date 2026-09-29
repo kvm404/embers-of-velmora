@@ -369,7 +369,6 @@ export class Quests implements System {
     events.emit('inventory:add', { item: 'sun_shard', count: 1 });
     const n = this.shardCount;
     events.emit('shard:collected', { id: s.id, total: n, position: s.base });
-    events.emit('toast', { text: n < 3 ? `Sun Shard recovered (${n}/3). It is warm, and it hums.` : 'All three Sun Shards. The mountain is waiting.', kind: 'good' });
     this.refresh();
   }
 
@@ -495,7 +494,6 @@ export class Quests implements System {
     if (!instant) {
       this.ctx.get<CameraRig>('cameraRig')?.addShake(0.9);
       events.emit('beacon:lit', { position: b.pos });
-      events.emit('toast', { text: 'The Beacon of Kaelu burns again. Its light climbs into the sky.', kind: 'good' });
     }
     this.refresh();
   }
@@ -515,7 +513,6 @@ export class Quests implements System {
     this.ship = ship;
     if (!instant) {
       events.emit('rescue:ship', { position: ship.position });
-      events.emit('toast', { text: 'A sail on the horizon! A ship is turning toward the island.', kind: 'good' });
     }
     this.refresh();
   }

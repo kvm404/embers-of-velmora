@@ -204,8 +204,8 @@ await S(() => {
     if (o.isHemisphereLight) { o.userData.i = o.intensity; o.intensity = 0.08; }
     if (o.isDirectionalLight) { o.userData.i = o.intensity; o.intensity = 0.05; }
   });
-  window.__bg = ctx.scene.background.clone();
-  ctx.scene.background.set('#0a1020');
+  window.__bg = ctx.scene.background?.clone?.() ?? null;
+  ctx.scene.background?.set?.('#0a1020');
   ctx.scene.fog.color.set('#0a1020');
 });
 await wait(2500);
@@ -230,8 +230,8 @@ await S(() => window.__game.ctx.events.emit('ui:selectSlot', { index: 5 }));
 await S(() => {
   const ctx = window.__game.ctx;
   ctx.scene.traverse((o) => { if ((o.isHemisphereLight || o.isDirectionalLight) && o.userData.i !== undefined) o.intensity = o.userData.i; });
-  ctx.scene.background.copy(window.__bg);
-  ctx.scene.fog.color.copy(window.__bg);
+  if (window.__bg) ctx.scene.background?.copy?.(window.__bg);
+  if (window.__bg) ctx.scene.fog?.color?.copy?.(window.__bg);
   ctx.state.time.hours = 10;
   ctx.state.time.daylight = 1;
 });
