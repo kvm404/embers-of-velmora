@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CopyPass, RenderPass } from 'postprocessing';
+import { CopyPass, RenderPass, type Pass } from 'postprocessing';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import { ITEMS, type ItemId } from '../gameplay/Items';
@@ -8,14 +8,15 @@ import { ParticlePool, emitInto } from '../fx/Particles';
 import type { Building } from '../gameplay/Building';
 import type { CameraRig } from './CameraRig';
 import { clamp, lerp } from '../utils/noise';
+import { armSkinGeometry, skinMaterial, sleeveGeometry, thumbnail } from './armModel';
 
 /**
  * First-person arms holding the equipped item.
  *
  * Rendered as a separate scene with its own camera (fixed FOV) through a second
- * RenderPass inserted right after the main RenderPass. That pass clears depth
- * only and does not blit depth, so the arms never clip into the world while
- * effect passes still see the main scene's depth. Also draws the full-screen
+ * RenderPass inserted after the main RenderPass and the AO pass. That pass clears
+ * depth only and does not blit depth, so the arms never clip into the world, AO
+ * never darkens them, and effect passes still see the main scene's depth. Also draws the full-screen
  * fade used by death/sleep (`screen:fade`).
  */
 
@@ -94,7 +95,7 @@ function holdFor(id: ItemId): { p: [number, number, number]; r: [number, number,
   }
 }
 
-const SKIN = 0xc98f6a;
+const SKIN = 0xc48a68;
 
 export class ViewModel implements System {
   readonly name = 'viewmodel';
@@ -113,6 +114,9 @@ export class ViewModel implements System {
   private heldId: ItemId | null = null;
   private pendingId: ItemId | null = null;
   private paddle!: THREE.Group;
+  private skin: THREE.MeshPhysicalMaterial | null = null;
+  private nailMat: THREE.MeshPhysicalMaterial | null = null;
+  private cloth: THREE.MeshStandardMaterial | null = null;
   private flameAnchor: THREE.Object3D | null = null;
   // lights
   private hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4632, 1);
@@ -226,19 +230,34 @@ export class ViewModel implements System {
   }
 
   /**
-   * Keep our pass directly after the main RenderPass (PostFX may rebuild the
-   * chain). Both RenderPasses draw into the composer's input buffer, so when
-   * nothing follows ours a CopyPass is appended to present the frame.
+   * Keep our pass right after the world-only passes: the main RenderPass plus any
+   * directly following passes named `world:*` (PostFX's AO), so ambient occlusion,
+   * which works from the world depth, never darkens the arms. Everything after
+   * (bloom, tone mapping, grade, SMAA) still applies to the arms. PostFX may rebuild
+   * the chain at any time, so this runs every frame. Both RenderPasses draw into the
+   * composer's input buffer, so when nothing follows ours a CopyPass presents the frame.
    */
   private ensurePass(): void {
     const composer = this.ctx.engine.composer;
-    const passes = (composer as unknown as { passes: unknown[] }).passes;
-    const main = passes.indexOf(this.ctx.engine.renderPass);
+    const passes = (composer as unknown as { passes: Pass[] }).passes;
+    const main = this.ctx.engine.renderPass as unknown as Pass;
+    // The last world-only pass: the main RenderPass and any `world:*` passes right after it.
+    let after = -1;
+    for (let i = 0; i < passes.length; i++) {
+      const p = passes[i];
+      if (p === this.pass || p === this.copy) continue;
+      if (p === main) after = i;
+      else if (after >= 0) {
+        if (p.name.startsWith('world:')) after = i;
+        else break;
+      }
+    }
     const mine = passes.indexOf(this.pass);
-    if (main < 0 || mine !== main + 1) {
+    let ok = mine > after;
+    for (let i = after + 1; ok && i < mine; i++) if (passes[i] !== this.copy) ok = false;
+    if (!ok) {
       if (mine >= 0) composer.removePass(this.pass);
-      const idx = passes.indexOf(this.ctx.engine.renderPass);
-      composer.addPass(this.pass, idx >= 0 ? idx + 1 : 0);
+      composer.addPass(this.pass, mine >= 0 && mine < after ? after : after + 1);
     }
     const at = passes.indexOf(this.pass);
     const copyAt = passes.indexOf(this.copy);
@@ -259,73 +278,22 @@ export class ViewModel implements System {
 
   // ── model building ────────────────────────────────────────────────────────
   private buildArm(arm: THREE.Group, side: 1 | -1): void {
-    const skin = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.62, emissive: 0x3a1408, emissiveIntensity: 0.18 });
-    const skinDark = new THREE.MeshStandardMaterial({ color: 0xb87a58, roughness: 0.7, flatShading: true, emissive: 0x3a1408, emissiveIntensity: 0.15 });
-    const cloth = new THREE.MeshStandardMaterial({ color: 0x6f8190, roughness: 0.95, flatShading: true });
-    const fist = new THREE.Group();
-    // Palm/back of hand: a softened box.
-    const palmGeo = new THREE.BoxGeometry(0.068, 0.086, 0.074, 2, 2, 2);
-    const pp = palmGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pp.count; i++) {
-      const x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i);
-      const r = 1 - 0.18 * (Math.abs(x) / 0.034) * (Math.abs(z) / 0.037);
-      pp.setXYZ(i, x * r, y, z * (1 - 0.1 * Math.abs(y) / 0.043));
-    }
-    palmGeo.computeVertexNormals();
-    const palm = new THREE.Mesh(palmGeo, skin);
-    palm.position.set(side * 0.012, -0.002, 0.018);
-    fist.add(palm);
-    // Curled fingers wrapped around the grip (in front, -Z).
-    for (let i = 0; i < 4; i++) {
-      const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.0115, 0.034, 3, 7), skin);
-      f.rotation.z = Math.PI / 2;
-      f.position.set(-side * 0.004, 0.031 - i * 0.0205, -0.024 - Math.abs(i - 1.5) * 0.002);
-      f.scale.set(1, 1 - i * 0.05, 1);
-      fist.add(f);
-      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 6, 4), skinDark);
-      knuckle.position.set(side * 0.027, 0.031 - i * 0.0205, -0.012);
-      fist.add(knuckle);
-    }
-    // Thumb over the top.
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.036, 3, 7), skin);
-    thumb.position.set(-side * 0.018, 0.043, -0.006);
-    thumb.rotation.set(0.2, 0, side * 1.25);
-    fist.add(thumb);
-    arm.add(fist);
-    // Wrist + forearm (toward the elbow at +Z, slightly down).
-    const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.031, 0.06, 10), skin);
-    wrist.rotation.x = Math.PI / 2;
-    wrist.position.set(side * 0.012, -0.004, 0.078);
-    arm.add(wrist);
-    const foreGeo = new THREE.CylinderGeometry(0.031, 0.045, 0.3, 11, 3);
-    const fp = foreGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < fp.count; i++) {
-      const y = fp.getY(i);
-      const bulge = 1 + 0.12 * Math.exp(-Math.pow((y + 0.06) / 0.08, 2));
-      fp.setX(i, fp.getX(i) * bulge * 1.08);
-      fp.setZ(i, fp.getZ(i) * bulge * 0.92);
-    }
-    foreGeo.computeVertexNormals();
-    const fore = new THREE.Mesh(foreGeo, skin);
-    fore.rotation.x = Math.PI / 2;
-    fore.position.set(side * 0.012, -0.008, 0.25);
-    arm.add(fore);
-    // Rolled, torn linen sleeve at the elbow.
-    const sleeveGeo = new THREE.CylinderGeometry(0.058, 0.062, 0.2, 10, 2, true);
-    const sp = sleeveGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < sp.count; i++) {
-      const y = sp.getY(i);
-      if (y > 0.05) sp.setY(i, y - Math.abs(Math.sin(i * 2.7)) * 0.03);
-    }
-    sleeveGeo.computeVertexNormals();
-    cloth.side = THREE.DoubleSide;
-    const sleeve = new THREE.Mesh(sleeveGeo, cloth);
-    sleeve.rotation.x = Math.PI / 2;
-    sleeve.position.set(side * 0.012, -0.008, 0.46);
-    arm.add(sleeve);
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.057, 0.013, 5, 12), cloth);
-    cuff.position.set(side * 0.012, -0.008, 0.37);
-    arm.add(cuff);
+    this.skin ??= skinMaterial(SKIN);
+    this.nailMat ??= new THREE.MeshPhysicalMaterial({ color: 0xe0b3a0, roughness: 0.32, sheen: 0.2, sheenColor: new THREE.Color(1, 0.8, 0.75) });
+    this.cloth ??= new THREE.MeshStandardMaterial({ color: 0x6f8190, roughness: 0.95, side: THREE.DoubleSide });
+    // Geometry is built for the right arm; the left mirrors it (three flips the
+    // winding for negative-determinant transforms).
+    const body = new THREE.Group();
+    body.scale.x = side;
+    body.add(new THREE.Mesh(armSkinGeometry(), this.skin));
+    const nail = thumbnail();
+    const nailMesh = new THREE.Mesh(nail.geo, this.nailMat);
+    nailMesh.matrixAutoUpdate = false;
+    nailMesh.matrix.copy(nail.matrix);
+    body.add(nailMesh);
+    const sl = sleeveGeometry();
+    body.add(new THREE.Mesh(sl.cuff, this.cloth), new THREE.Mesh(sl.sleeve, this.cloth));
+    arm.add(body);
     // Socket: the grip axis runs vertically through the fist.
     if (side === 1) this.socket.position.set(0, 0, -0.004);
   }
@@ -566,7 +534,12 @@ export class ViewModel implements System {
     const dir = sunUp ? tm.sunDirection : tm.moonDirection;
     this.sun.position.copy(dir).applyQuaternion(this.qInv).multiplyScalar(5);
     this.sun.intensity = sunUp ? 2.4 * clamp(tm.sunDirection.y * 3 + 0.2, 0, 1) : 0.25;
-    this.sun.color.set(sunUp ? 0xfff1d6 : 0x9fb6ff);
+    // Hue of the world's key light (golden at dusk, blue by moonlight), normalised.
+    const sky = this.ctx.get('sky') as unknown as { lightColor: THREE.Color } | undefined;
+    const lc = sky?.lightColor;
+    const lm = lc ? Math.max(lc.r, lc.g, lc.b) : 0;
+    if (lc && lm > 1e-4) this.sun.color.setRGB(lc.r / lm, lc.g / lm, lc.b / lm);
+    else this.sun.color.set(sunUp ? 0xfff1d6 : 0x9fb6ff);
     if (scene.environment !== this.scene.environment) this.scene.environment = scene.environment;
 
     // Nearest campfire lights the hands too.

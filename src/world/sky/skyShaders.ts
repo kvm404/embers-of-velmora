@@ -131,6 +131,7 @@ uniform vec3 uFogSunDir;
 uniform float uFogSunExp;
 uniform float uFlash;
 uniform vec3 uGroundColor;
+uniform vec3 uEnvFloor;
 varying vec3 vDir;
 
 ${SKY_LUT_SAMPLE_GLSL}
@@ -243,6 +244,10 @@ void main() {
 #endif
   }
   col += vec3(0.75, 0.8, 1.0) * uFlash * (0.6 + 0.4 * max(d.y, 0.0));
+#ifdef ENV_PASS
+  // Night floor for image-based lighting (starlight/airglow), brighter from above.
+  col += uEnvFloor * (0.45 + 0.55 * clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
+#endif
   gl_FragColor = vec4(col, 1.0);
 }
 `;
