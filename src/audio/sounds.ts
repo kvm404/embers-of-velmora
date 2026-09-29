@@ -398,8 +398,13 @@ export function treeFall(v: Vox, palm = false): void {
     const amp = v.gain(0);
     const curve = wanderCurve(20, 1, 0.8, 0.5);
     for (let i = 0; i < curve.length; i++) curve[i] = Math.max(0, curve[i]) * (0.3 + 0.7 * (i / curve.length)) * (c ? 0.6 : 1) * 0.55;
-    amp.gain.setValueCurveAtTime(curve, t + c * 0.25, creakDur - c * 0.25);
-    amp.gain.setTargetAtTime(0, t + creakDur, 0.05);
+    // A value curve owns its param until it ends, and any event inside that
+    // span throws. (start + duration) can round past t + creakDur, so the
+    // release starts a hair after the curve's own end.
+    const cs = t + c * 0.25;
+    const cd = creakDur - c * 0.25;
+    amp.gain.setValueCurveAtTime(curve, cs, cd);
+    amp.gain.setTargetAtTime(0, cs + cd + 0.002, 0.05);
     v.chain(body, amp, v.out);
   }
   grit(v, t + 0.2, 1.1, 18, 2000, 1, 0.35, 0.002, 0.006, (u) => 0.3 + u);
