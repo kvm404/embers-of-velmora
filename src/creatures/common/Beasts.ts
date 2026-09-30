@@ -3,6 +3,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Target } from '../../core/Targets';
 import type { THREEVec } from '../../core/Events';
 import type { ItemId } from '../../gameplay/Items';
+import { Groups, interactionGroups } from '../../core/Physics';
 import { Mover } from './Mover';
 import type { PartBatch } from './PartBatch';
 import { QuadAnimator, QuadPose, type QuadBatches, type QuadSpec } from './Quadruped';
@@ -57,6 +58,8 @@ export interface BeastConfig {
 }
 
 const tmpDir = new THREE.Vector2();
+const strikeFrom = { x: 0, y: 0, z: 0 };
+const strikeDir = { x: 0, y: 0, z: 0 };
 const DETOURS = [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, Math.PI];
 
 /**
@@ -240,6 +243,24 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
   protected yawToPlayer(b: B): number {
     const p = this.env.ctx.state.player.feet;
     return yawOf(p.x - b.pose.x, p.z - b.pose.z);
+  }
+
+  /**
+   * Can a bite/gore at `hitR` actually land? Horizontal range alone let animals hurt a
+   * player standing on a wall above them or behind a rock.
+   */
+  protected canStrike(b: B, dist: number, hitR: number): boolean {
+    if (dist >= hitR) return false;
+    const { state, physics } = this.env.ctx;
+    const feet = state.player.feet;
+    if (Math.abs(feet.y - b.pose.groundY) > 1.3) return false;
+    const ox = b.pose.x, oy = b.pose.groundY + 0.6, oz = b.pose.z;
+    const dx = feet.x - ox, dy = feet.y + 0.9 - oy, dz = feet.z - oz;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 0.3) return true;
+    strikeDir.x = dx / len; strikeDir.y = dy / len; strikeDir.z = dz / len;
+    strikeFrom.x = ox; strikeFrom.y = oy; strikeFrom.z = oz;
+    return !physics.raycast(strikeFrom, strikeDir, len, interactionGroups(Groups.CREATURE, Groups.TERRAIN | Groups.STATIC));
   }
 
   /** Is the ground `ahead` metres along `yaw` fine to walk on? */
