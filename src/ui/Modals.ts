@@ -32,6 +32,7 @@ export class Modals {
   private ignoreEscUntil = 0;
   private ignoreUnlockUntil = 0;
   private veil: HTMLButtonElement;
+  private veilUp = false;
   /** Callback that opens the pause menu (installed by Menus). */
   onPauseRequest: (() => void) | null = null;
 
@@ -45,7 +46,7 @@ export class Modals {
     this.veil.type = 'button';
     this.veil.innerHTML = '<span>Click to return to the island</span>';
     this.veil.addEventListener('click', () => {
-      this.veil.classList.remove('show');
+      this.setVeil(false);
       ctx.input.lock();
     });
     ctx.uiRoot.appendChild(this.veil);
@@ -80,7 +81,7 @@ export class Modals {
       input.unlock();
       events.emit('ui:modal', { open: true });
     }
-    this.veil.classList.remove('show');
+    this.setVeil(false);
   }
 
   /** Close a layer. `relock` re-captures the mouse when returning to gameplay. */
@@ -111,9 +112,21 @@ export class Modals {
     this.syncPause();
   }
 
+  /**
+   * "Click to return" veil, shown when the mouse isn't captured during play. The world
+   * waits behind it, so hunger and night stalkers don't keep going while you can't move.
+   * Headless tests never get pointer lock, so they never see it.
+   */
+  private setVeil(on: boolean): void {
+    if (on && navigator.webdriver) return;
+    this.veilUp = on;
+    this.veil.classList.toggle('show', on);
+    this.syncPause();
+  }
+
   private syncPause(): void {
     const { state, events } = this.ctx;
-    const paused = this.stack.some((l) => l.pauses);
+    const paused = this.stack.some((l) => l.pauses) || this.veilUp;
     if (paused !== state.paused) {
       state.paused = paused;
       events.emit('game:pause', { paused });
@@ -148,7 +161,7 @@ export class Modals {
         // the next click on the veil recaptures the mouse.
         this.ignoreUnlockUntil = performance.now() + 600;
         this.close(top.id, false);
-        if (this.stack.length === 0 && state.started && state.player.alive) this.veil.classList.add('show');
+        if (this.stack.length === 0 && state.started && state.player.alive) this.setVeil(true);
       } else if (state.started && state.player.alive) {
         this.onPauseRequest?.();
       }
@@ -170,13 +183,13 @@ export class Modals {
   private onLockChange(): void {
     const { input, state } = this.ctx;
     if (input.locked) {
-      this.veil.classList.remove('show');
+      this.setVeil(false);
       return;
     }
     // Pointer lock lost during play (Esc, alt-tab): pause.
     if (state.started && !this.isOpen() && state.player.alive) {
       if (performance.now() < this.ignoreUnlockUntil) {
-        this.veil.classList.add('show');
+        this.setVeil(true);
         return;
       }
       // Chrome may also deliver the Esc keydown that broke the lock; don't let it close the pause menu.
@@ -188,7 +201,7 @@ export class Modals {
   private onLockError(): void {
     const { state } = this.ctx;
     // Re-locking needs a user gesture (e.g. after closing a panel with Esc). Headless tests never lock.
-    if (state.started && !this.isOpen() && !navigator.webdriver) this.veil.classList.add('show');
+    if (state.started && !this.isOpen() && !navigator.webdriver) this.setVeil(true);
   }
 }
 
