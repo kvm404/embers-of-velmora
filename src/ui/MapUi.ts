@@ -1,3 +1,4 @@
+import type { Building } from '../gameplay/Building';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import { el, esc, toggle } from './dom';
@@ -173,7 +174,11 @@ export class MapUi implements System {
 
   private renderFires(): void {
     const fires = this.ctx.state.campfires;
-    const sig = fires.map((f) => `${f.x.toFixed(0)},${f.z.toFixed(0)}`).join(';');
+    // Other structures you built (shelter, raft, rain catcher) share the layer.
+    const built = (this.ctx.get<Building>('building')?.structures ?? [])
+      .filter((s) => s.item !== 'campfire');
+    const sig = fires.map((f) => `${f.x.toFixed(0)},${f.z.toFixed(0)}`).join(';')
+      + '|' + built.map((s) => `${s.item}${s.group.position.x.toFixed(0)},${s.group.position.z.toFixed(0)}`).join(';');
     if (sig === this.fireSig) return;
     this.fireSig = sig;
     this.fireLayer.innerHTML = '';
@@ -181,6 +186,13 @@ export class MapUi implements System {
       const m = el('div', 'tb-map-fire', glyph('flame'));
       m.title = 'Your campfire';
       this.place(m, f.x, f.z);
+      this.fireLayer.appendChild(m);
+    }
+    for (const s of built) {
+      const [icon, name] = s.item === 'shelter' ? ['tent', 'Your shelter'] : s.item === 'raft' ? ['sail', 'Your raft'] : ['thirst', 'Your rain catcher'];
+      const m = el('div', `tb-map-fire tb-map-built ${s.item}`, glyph(icon));
+      m.title = name;
+      this.place(m, s.group.position.x, s.group.position.z);
       this.fireLayer.appendChild(m);
     }
   }
