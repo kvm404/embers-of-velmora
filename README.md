@@ -29,11 +29,14 @@ recommended for the High and Ultra presets.
 | C / Ctrl | Crouch / swim down |
 | E | Interact / pick up |
 | LMB | Use tool / attack / eat |
+| RMB | Block (hold) / rotate a structure while building |
 | 1–6 | Hotbar |
 | Tab | Inventory & crafting |
 | J | Journal |
+| M | Map |
 | F | Torch |
-| Esc | Pause |
+| H | Hide HUD (photo mode) |
+| Esc | Pause / close panel |
 
 ## Tech
 Three.js · Rapier3D physics · pmndrs postprocessing · WebAudio (all sound and music is synthesized) ·

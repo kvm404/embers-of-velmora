@@ -82,11 +82,12 @@ Raw Crab, Flint, Palm Leaves, Sun Shard (story).
 | Ctrl / C | crouch / swim down |
 | E | interact / pick up |
 | LMB | use tool / attack |
-| RMB | place (build mode) / block |
+| RMB | block (hold) / rotate structure (build mode) |
 | 1–6 | hotbar |
 | Tab | inventory & crafting |
 | J | journal / quests |
 | F | toggle torch (if owned) |
+| H | hide HUD (photo mode) |
 | Esc | pause |
 
 ## 4. Technical architecture
