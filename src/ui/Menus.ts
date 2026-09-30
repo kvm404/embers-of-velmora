@@ -648,7 +648,10 @@ export class Menus implements System {
     w.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'again') this.playAgain();
-      else if (act === 'explore') this.modals.close('win'); // free roam; the run keeps saving
+      else if (act === 'explore') {
+        this.modals.close('win'); // free roam; the run keeps saving
+        this.ctx.events.emit('game:explore', {});
+      }
       else if (act === 'title') this.modals.open('title');
     });
     this.ctx.uiRoot.appendChild(w);

@@ -195,6 +195,7 @@ export class ViewModel implements System {
     this.ctx = ctx;
     ctx.events.on('game:win', () => { this.won = true; });
     ctx.events.on('game:loaded', () => { this.won = false; });
+    ctx.events.on('game:explore', () => { this.won = false; });
     this.scene.name = 'viewmodel';
     this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.torchLightVm, this.fireLightVm);
     this.scene.add(this.rig);
@@ -446,13 +447,15 @@ export class ViewModel implements System {
     const building = this.ctx.get<Building>('building');
     const aboard = !!building?.aboard;
     // Hidden on the title flyover and during the win cinematic.
-    const show = state.started && p.alive && !this.won && !this.photo;
+    const show = state.started && p.alive && !this.won;
     this.rig.visible = show;
     if (!show) {
       this.torchLight.intensity = 0;
       this.flameCore.visible = false;
       return;
     }
+    // Photo mode hides the arms but keeps equipping and the torch running.
+    this.rig.visible = !this.photo;
     const adt = paused ? 0 : dt;
 
     // Equip transition.
@@ -628,7 +631,8 @@ export class ViewModel implements System {
   private updateTorch(dt: number): void {
     const { state, camera, renderer } = this.ctx;
     const lit = state.player.torchLit && !!this.flameAnchor && this.held?.visible !== false;
-    this.flameCore.visible = lit;
+    this.flameCore.visible = lit && !this.photo;
+    this.flamePool.points.visible = !this.photo;
     this.flamePool.setTime(this.time);
     if (!lit || !this.flameAnchor) {
       this.torchLight.intensity = 0;

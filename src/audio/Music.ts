@@ -57,6 +57,7 @@ export class Music implements System {
       this.finaleIn = 6.5;
     });
     listen(ev, 'game:loaded', () => this.reset());
+    listen(ev, 'game:explore', () => this.reset());
     listen(ev, 'player:died', () => {
       this.dangerHold = 0;
       this.composer?.setDanger(0);
