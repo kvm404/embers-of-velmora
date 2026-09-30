@@ -2,7 +2,7 @@ export type Action =
   | 'forward' | 'back' | 'left' | 'right'
   | 'sprint' | 'jump' | 'crouch'
   | 'interact' | 'primary' | 'secondary'
-  | 'inventory' | 'journal' | 'torch' | 'pause' | 'map'
+  | 'inventory' | 'journal' | 'torch' | 'pause' | 'map' | 'hud'
   | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5' | 'slot6';
 
 const DEFAULT_BINDINGS: Record<Action, string[]> = {
@@ -21,6 +21,7 @@ const DEFAULT_BINDINGS: Record<Action, string[]> = {
   torch: ['KeyF'],
   pause: ['Escape', 'KeyP'],
   map: ['KeyM'],
+  hud: ['KeyH'],
   slot1: ['Digit1'], slot2: ['Digit2'], slot3: ['Digit3'],
   slot4: ['Digit4'], slot5: ['Digit5'], slot6: ['Digit6'],
 };

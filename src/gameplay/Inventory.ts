@@ -4,7 +4,7 @@ import type { GameContext, ItemStack } from '../core/Game';
 import type { System } from '../core/System';
 import { Groups, interactionGroups } from '../core/Physics';
 import { ITEMS, type ItemId } from './Items';
-import { itemModel } from './Models';
+import { disposeModel, itemModel } from './Models';
 
 export const SLOT_COUNT = 24;
 export const HOTBAR = 6;
@@ -183,6 +183,15 @@ export class Inventory implements System {
     if (!state.player.alive) return;
     if (def.food) {
       if (this.useCooldown > 0) return;
+      // Holding LMB with food selected shouldn't waste it once you're full.
+      const sv = state.survival, f = def.food;
+      const helps = (f.hunger > 0 && sv.hunger < 97) || (f.thirst > 0 && sv.thirst < 97)
+        || (f.health > 0 && sv.health < sv.maxHealth - 1);
+      if (!helps) {
+        this.useCooldown = 0.9;
+        events.emit('toast', { text: `You're not hungry or thirsty enough for ${def.name.toLowerCase()}.`, kind: 'info' });
+        return;
+      }
       this.useCooldown = 0.9;
       if (s.item === 'water_flask_full') {
         this.replace(index, 'water_flask');
@@ -270,6 +279,7 @@ export class Inventory implements System {
     targets.unregister(d.collider);
     physics.world.removeCollider(d.collider, false);
     d.mesh.removeFromParent();
+    disposeModel(d.mesh);
     const i = this.drops.indexOf(d);
     if (i >= 0) this.drops.splice(i, 1);
   }

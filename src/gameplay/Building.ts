@@ -8,7 +8,7 @@ import type { PlayerController } from '../player/PlayerController';
 import type { Particles, Emitter } from '../fx/Particles';
 import { ITEMS, type ItemId } from './Items';
 import type { Inventory } from './Inventory';
-import { campfireModel, shelterModel, raftModel } from './Models';
+import { campfireModel, disposeModel, shelterModel, raftModel } from './Models';
 import { dryPointNear, isDryLand } from '../world/dryLand';
 
 export type Placeable = 'campfire' | 'shelter' | 'raft';
@@ -55,13 +55,20 @@ export class Building implements System {
   readonly name = 'building';
   private ctx!: GameContext;
   readonly structures: Structure[] = [];
+  /** Extra rotation of the placement ghost, stepped with RMB. */
+  private ghostTurn = 0;
+  private readonly ghostModels = new Map<Placeable, THREE.Group>();
   private ghost: { item: Placeable; group: THREE.Group; valid: boolean; x: number; y: number; z: number; yaw: number } | null = null;
   private ghostOk!: THREE.MeshBasicMaterial;
   private ghostBad!: THREE.MeshBasicMaterial;
   private shapes!: Record<Placeable, RAPIER.Cuboid>;
+  /** Roughly the player's capsule, for respawn/landing clearance. */
+  private standShape!: RAPIER.Capsule;
   private lights: THREE.PointLight[] = [];
   private readonly nearFires: Array<Structure | null> = new Array(CAMPFIRE_LIGHTS).fill(null);
   private boardedFrame = false;
+  private landing: THREE.Vector3 | null = null;
+  private landingAge = 0;
   /** The raft the player is standing on, if any. */
   aboard: Structure | null = null;
   private jumpConfirm = 0;
@@ -83,6 +90,7 @@ export class Building implements System {
       shelter: new R.Cuboid(...BOX.shelter),
       raft: new R.Cuboid(...BOX.raft),
     };
+    this.standShape = new R.Capsule(0.5, 0.33);
     // Fixed pool of lights so the light count (and every shader) never changes.
     for (let i = 0; i < CAMPFIRE_LIGHTS; i++) {
       const l = new THREE.PointLight(0xff8a3c, 0, 22, 1.6);
@@ -110,11 +118,16 @@ export class Building implements System {
     }
     if (!item || !PLACEABLES.includes(item as Placeable)) return;
     const p = item as Placeable;
-    const group = this.buildModel(p);
-    group.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) { m.material = this.ghostOk; m.castShadow = false; m.receiveShadow = false; }
-    });
+    // One ghost model per placeable, reused across equips (no geometry churn).
+    let group = this.ghostModels.get(p);
+    if (!group) {
+      group = this.buildModel(p);
+      group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) { m.material = this.ghostOk; m.castShadow = false; m.receiveShadow = false; }
+      });
+      this.ghostModels.set(p, group);
+    }
     group.visible = false;
     this.ctx.scene.add(group);
     this.ghost = { item: p, group, valid: false, x: 0, y: 0, z: 0, yaw: 0 };
@@ -180,7 +193,8 @@ export class Building implements System {
     const x = p.feet.x - Math.sin(p.yaw) * d;
     const z = p.feet.z - Math.cos(p.yaw) * d;
     // Shelter/campfire open side toward the player; raft bow away.
-    const yaw = item === 'raft' ? p.yaw : p.yaw + Math.PI;
+    if (input.enabled && input.wasPressed('secondary')) this.ghostTurn = (this.ghostTurn + Math.PI / 4) % (Math.PI * 2);
+    const yaw = (item === 'raft' ? p.yaw : p.yaw + Math.PI) + this.ghostTurn;
     const { y, error } = this.check(item, x, z, yaw);
     g.x = x; g.y = y; g.z = z; g.yaw = yaw;
     g.valid = !error;
@@ -192,7 +206,7 @@ export class Building implements System {
     const it = state.interaction;
     it.label = `Place ${ITEMS[item].name}`;
     it.action = g.valid ? '[LMB] Place' : null;
-    it.hint = error;
+    it.hint = error ?? '[RMB] Rotate';
     it.health = null;
     if (input.enabled && input.wasPressed('primary')) {
       if (!g.valid) {
@@ -283,6 +297,7 @@ export class Building implements System {
     for (const c of s.colliders) targets.unregister(c);
     physics.world.removeRigidBody(s.body);
     s.group.removeFromParent();
+    disposeModel(s.group);
     const fx = this.particles;
     for (const e of s.emitters) fx?.removeEmitter(e);
     if (s.fire) {
@@ -294,19 +309,34 @@ export class Building implements System {
     if (i >= 0) this.structures.splice(i, 1);
   }
 
+  /** Room for the player's capsule at (x, y, z) feet: no tree, rock or structure in the way. */
+  private readonly standClear = (x: number, y: number, z: number): boolean => {
+    const { physics } = this.ctx;
+    let hit = false;
+    this.q.identity();
+    physics.world.intersectionsWithShape(
+      { x, y: y + 0.95, z }, this.q, this.standShape,
+      () => { hit = true; return false; },
+      physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      interactionGroups(0xffff, Groups.STATIC | Groups.DYNAMIC),
+    );
+    return !hit;
+  };
+
   private setRespawnNear(x: number, y: number, z: number, source: 'campfire' | 'shelter', yaw = 0): void {
     const { world, state, events } = this.ctx;
     let spot: { x: number; y: number; z: number } | null;
     if (source === 'shelter') {
       // Just in front of the open side, else somewhere clear of the frame.
       const px = x - Math.sin(yaw) * 1.3, pz = z - Math.cos(yaw) * 1.3;
-      spot = isDryLand(world, px, pz)
+      const clear = this.standClear;
+      spot = isDryLand(world, px, pz) && clear(px, world.heightAt(px, pz), pz)
         ? { x: px, y: world.heightAt(px, pz), z: pz }
-        : dryPointNear(world, x, z, [2.8, 4.5], Math.atan2(-Math.cos(yaw), -Math.sin(yaw)));
+        : dryPointNear(world, x, z, [2.8, 4.5], Math.atan2(-Math.cos(yaw), -Math.sin(yaw)), clear);
     } else {
       // Beside the fire, preferring the side the player is standing on.
       const dx = state.player.feet.x - x, dz = state.player.feet.z - z;
-      spot = dryPointNear(world, x, z, [1.7, 2.8, 4.5], Math.atan2(dz, dx));
+      spot = dryPointNear(world, x, z, [1.7, 2.8, 4.5], Math.atan2(dz, dx), this.standClear);
     }
     if (!spot) {
       // Nowhere dry next to it (a campfire on a sandbar): keep waking on the beach.
@@ -388,6 +418,7 @@ export class Building implements System {
     // The E press that boarded is still "pressed" when driveRaft runs this frame; don't
     // let it count as "Step ashore" too.
     this.boardedFrame = true;
+    this.landingAge = 0;
     pc.frozen = true;
     state.player.inWater = false;
     state.player.underwater = false;
@@ -420,7 +451,7 @@ export class Building implements System {
         const a = (i / 20) * Math.PI * 2;
         const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
         const h = world.heightAt(x, z);
-        if (h < world.waterHeightAt(x, z) + 0.15 || world.normalAt(x, z)[1] < 0.72) continue;
+        if (h < world.waterHeightAt(x, z) + 0.15 || world.normalAt(x, z)[1] < 0.72 || !this.standClear(x, h, z)) continue;
         if (r < bestD) { bestD = r; best = this.landSpot.set(x, h, z); }
       }
       if (best) break;
@@ -470,7 +501,13 @@ export class Building implements System {
       this.particles?.emit('splash', { x: pos.x + Math.cos(s.yaw) * 1.2 * side, y: pos.y, z: pos.z - Math.sin(s.yaw) * 1.2 * side }, 5, { scale: 0.7, speed: 0.6 });
     }
     // Prompt + E.
-    const landing = this.findLanding(s);
+    // The landing search samples 160 spots; a few times a second is plenty for the prompt.
+    this.landingAge -= dt;
+    if (this.landingAge <= 0 || (input.enabled && input.wasPressed('interact'))) {
+      this.landing = this.findLanding(s);
+      this.landingAge = 0.25;
+    }
+    const landing = this.landing;
     const it = state.interaction;
     it.label = 'Raft';
     it.action = landing ? '[E] Step ashore' : '[E] Jump into the water';
@@ -585,6 +622,12 @@ export class Building implements System {
     this.leaveRaft(null);
     for (const s of [...this.structures]) this.remove(s);
     this.ctx.state.campfires.length = 0;
+    // Quitting mid-sleep must not leave the next run frozen behind a black screen.
+    if (this.sleepT >= 0) {
+      const pc = this.pc;
+      if (pc) pc.frozen = false;
+      this.ctx.events.emit('screen:fade', { to: 0, seconds: 0.3 });
+    }
     this.sleepT = -1;
   }
 }

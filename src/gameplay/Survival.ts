@@ -34,6 +34,9 @@ export const DEEP_WATER_DISTANCE = 60;
 const DEEP_STAMINA_DRAIN = 22;
 const DEEP_DPS = 6;
 const RESPAWN_DELAY = 3.2;
+const BLOCK_REDUCTION = 0.7;
+const BLOCK_STAMINA = 22;
+const BLOCKABLE = new Set(['boar', 'stalker']);
 
 interface SurvivalSave {
   health: number; hunger: number; thirst: number; stamina: number; oxygen: number;
@@ -156,6 +159,12 @@ export class Survival implements System {
     const { state, events } = this.ctx;
     if (this.god || !state.player.alive || amount <= 0 || !state.started) return;
     const s = state.survival;
+    // A braced block soaks most of an animal's blow, paid for in stamina.
+    if (state.player.blocking && BLOCKABLE.has(source) && s.stamina >= BLOCK_STAMINA * 0.5) {
+      this.drainStamina(BLOCK_STAMINA);
+      amount = Math.max(1, Math.round(amount * (1 - BLOCK_REDUCTION)));
+      events.emit('player:block', { source });
+    }
     s.health = Math.max(0, s.health - amount);
     events.emit('player:damaged', { amount, source });
     if (s.health <= 0) this.die(source);

@@ -29,4 +29,5 @@ function applyInput(ctx: GameContext): void {
   const s = ctx.state.settings;
   ctx.input.sensitivity = BASE_SENSITIVITY * s.sensitivity;
   ctx.input.invertY = s.invertY;
+  ctx.engine.baseFov = Math.min(100, Math.max(55, s.fov));
 }

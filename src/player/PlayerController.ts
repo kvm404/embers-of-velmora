@@ -80,6 +80,8 @@ export class PlayerController implements System {
 
     ctx.events.on('player:respawn', ({ position }) => this.teleport(position.x, position.y, position.z));
     ctx.events.on('player:knockback', ({ x, y, z }) => {
+      // Braced: the shove mostly doesn't move you (Survival already consumed the stamina).
+      if (this.ctx.state.player.blocking) { x *= 0.35; z *= 0.35; y *= 0.3; }
       this.knock.x += x;
       this.knock.z += z;
       if (y > 0 && !this.ctx.state.player.inWater) this.vy = Math.max(this.vy, y);
@@ -91,6 +93,10 @@ export class PlayerController implements System {
     this.body.setNextKinematicTranslation({ x, y: y + HALF_HEIGHT + RADIUS + 0.1, z });
     this.vy = 0;
     this.hvel.set(0, 0, 0);
+    // A shove from the hit that killed the player must not carry over into the respawn.
+    this.knock.set(0, 0, 0);
+    this.jumpBuffer = 0;
+    this.airTime = 0;
     this.syncState();
   }
 
@@ -134,9 +140,9 @@ export class PlayerController implements System {
     const axis = input.moveAxis();
     const crouching = input.enabled && input.isDown('crouch') && !swimming;
     this.crouchT = lerp(this.crouchT, crouching ? 1 : 0, 1 - Math.exp(-dt * 12));
-    const wantsSprint = input.enabled && input.isDown('sprint') && axis.y > 0.1 && this.canSprint && !crouching;
+    const wantsSprint = input.enabled && input.isDown('sprint') && axis.y > 0.1 && this.canSprint && !crouching && !p.blocking;
     let speed = swimming ? (wantsSprint ? SWIM_SPRINT : SWIM) : crouching ? CROUCH : wantsSprint ? SPRINT : WALK;
-    speed *= this.speedMultiplier;
+    speed *= this.speedMultiplier * (p.blocking ? 0.55 : 1);
     p.sprinting = wantsSprint && (axis.x !== 0 || axis.y !== 0);
 
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw);

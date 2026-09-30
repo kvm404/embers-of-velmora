@@ -49,6 +49,10 @@ export interface GameEvents {
   'inventory:add': { item: ItemId; count: number };
   /** Damage the player (Survival applies it, then emits 'player:damaged'). */
   'player:hurt': { amount: number; source: string };
+  /** An animal attack was blocked (damage already reduced). */
+  'player:block': { source: string };
+  /** Photo mode: HUD and first-person arms hidden. */
+  'ui:hud': { visible: boolean };
   /** Shove the player horizontally (m/s, decays quickly), e.g. a boar's tusk hit. PlayerController applies it. */
   'player:knockback': { x: number; y: number; z: number };
 

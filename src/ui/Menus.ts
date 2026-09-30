@@ -225,8 +225,14 @@ export class Menus implements System {
   }
 
   private showTitle(): void {
-    const { state } = this.ctx;
+    const { state, events } = this.ctx;
     state.started = false;
+    // Quitting while submerged: the title flyover isn't underwater (tint, muffling, heartbeat).
+    // Physics recomputes this as soon as a run resumes.
+    if (state.player.underwater) {
+      state.player.underwater = false;
+      events.emit('player:underwater', { value: false });
+    }
     if (!this.title.isConnected) this.ctx.uiRoot.appendChild(this.title);
     this.syncContinue();
     this.confirm.classList.remove('show');
@@ -372,12 +378,27 @@ export class Menus implements System {
     this.pause.classList.remove('show');
   }
 
+  private quitConfirmUntil = 0;
+
   private async saveAndQuit(): Promise<void> {
     const api = this.saveApi;
+    let ok: boolean | void = true;
     try {
-      if (api?.saveNow) api.saveNow();
+      if (api?.saveNow) ok = api.saveNow();
       else await api?.saveGame?.();
-    } catch (err) { console.error('[menus] save failed', err); }
+    } catch (err) { console.error('[menus] save failed', err); ok = false; }
+    // saveNow() also returns false while dead, where there is nothing new to keep.
+    if (ok === false && this.ctx.state.player.alive && performance.now() > this.quitConfirmUntil) {
+      // Toasts sit under the pause screen, so say it on the button itself.
+      this.quitConfirmUntil = performance.now() + 6000;
+      const lbl = this.pause.querySelector<HTMLElement>('[data-act="quit"] .lbl');
+      if (lbl) {
+        lbl.textContent = 'Couldn\'t save (storage full or blocked). Click again to quit anyway';
+        setTimeout(() => { lbl.textContent = 'Save & Quit to Title'; }, 6000);
+      }
+      return;
+    }
+    this.quitConfirmUntil = 0;
     this.modals.open('title');
   }
 
@@ -448,6 +469,7 @@ export class Menus implements System {
           <span>Resolution changes now. Shadows, grass and effects change after a reload.</span>
           <button type="button" class="tb-btn small" data-act="reload">Reload now</button>
         </div>
+        ${this.slider('fov', 'Field of view', 55, 100, 1)}
         <div class="tb-field row">
           <label for="tb-fps">Show frame rate</label>
           <button type="button" id="tb-fps" class="tb-switch" role="switch" data-set="showFps"><i></i></button>
@@ -472,7 +494,7 @@ export class Menus implements System {
 
     b.addEventListener('input', (e) => {
       const input = e.target as HTMLInputElement;
-      const key = input.dataset.set as 'sensitivity' | 'master' | 'music' | 'sfx' | 'ambience' | undefined;
+      const key = input.dataset.set as 'sensitivity' | 'fov' | 'master' | 'music' | 'sfx' | 'ambience' | undefined;
       if (!key) return;
       this.ctx.state.settings[key] = Number(input.value);
       this.syncSettingsUi();
@@ -503,12 +525,12 @@ export class Menus implements System {
   private syncSettingsUi(): void {
     const s = this.ctx.state.settings;
     const b = this.settingsBody;
-    for (const key of ['sensitivity', 'master', 'music', 'sfx', 'ambience'] as const) {
+    for (const key of ['sensitivity', 'fov', 'master', 'music', 'sfx', 'ambience'] as const) {
       const input = b.querySelector<HTMLInputElement>(`input[data-set="${key}"]`)!;
       if (document.activeElement !== input) input.value = String(s[key]);
       const min = Number(input.min), max = Number(input.max);
       input.style.setProperty('--fill', `${((s[key] - min) / (max - min)) * 100}%`);
-      b.querySelector(`[data-out="${key}"]`)!.textContent = key === 'sensitivity' ? `${s[key].toFixed(2)}×` : `${Math.round(s[key] * 100)}%`;
+      b.querySelector(`[data-out="${key}"]`)!.textContent = key === 'sensitivity' ? `${s[key].toFixed(2)}×` : key === 'fov' ? `${Math.round(s[key])}°` : `${Math.round(s[key] * 100)}%`;
     }
     b.querySelectorAll<HTMLElement>('.tb-switch').forEach((sw) => {
       const on = !!s[sw.dataset.set as 'showFps' | 'invertY'];
@@ -546,12 +568,13 @@ export class Menus implements System {
       ['Crouch · swim down', keys('crouch')],
       ['Interact · pick up', keys('interact')],
       ['Use tool · attack', keys('primary')],
-      ['Place · block', keys('secondary')],
+      ['Block · rotate structure', keys('secondary')],
       ['Select hotbar slot', '<kbd>1</kbd><span class="or">–</span><kbd>6</kbd>'],
       ['Inventory & crafting', keys('inventory')],
       ['Journal', keys('journal')],
       ['Map', keys('map')],
       ['Torch', keys('torch')],
+      ['Hide HUD (photo mode)', keys('hud')],
       ['Pause', keys('pause')],
     ];
     this.controlsBody.innerHTML = `
@@ -618,12 +641,14 @@ export class Menus implements System {
         </div>
         <div class="tb-win-actions">
           <button type="button" class="tb-btn" data-act="again">Play again</button>
+          <button type="button" class="tb-btn ghost" data-act="explore">Keep exploring</button>
           <button type="button" class="tb-btn ghost" data-act="title">Return to title</button>
         </div>
       </div>`;
     w.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'again') this.playAgain();
+      else if (act === 'explore') this.modals.close('win'); // free roam; the run keeps saving
       else if (act === 'title') this.modals.open('title');
     });
     this.ctx.uiRoot.appendChild(w);
