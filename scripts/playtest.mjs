@@ -281,6 +281,36 @@ for (const id of ['temple', 'cave', 'lighthouse']) {
 const shards = await S(() => ({ n: window.__t.count('sun_shard'), q: window.__game.ctx.state.quest.shards, id: window.__game.ctx.state.quest.id }));
 check('all three Sun Shards collected', shards.n === 3 && shards.q === 3 && shards.id === 'light_beacon', JSON.stringify(shards));
 
+// ── 7b. Rain catcher: craft, fill in the rain, drink and fill a flask ──────────
+const rc = await S(async () => {
+  const ctx = window.__game.ctx;
+  ctx.events.emit('inventory:add', { item: 'wood', count: 4 });
+  ctx.events.emit('inventory:add', { item: 'palm_leaf', count: 4 });
+  ctx.events.emit('inventory:add', { item: 'fiber', count: 3 });
+  const crafted = ctx.get('crafting').craft('rain_catcher');
+  const b = ctx.get('building');
+  const sp = ctx.world.landmarks.spawn;
+  const s = b.place('rain_catcher', sp.x + 3, ctx.world.heightAt(sp.x + 3, sp.z), sp.z, 0);
+  ctx.get('weather').force(1);
+  await new Promise((r) => setTimeout(r, 3000));
+  const filled = s.water;
+  ctx.get('weather').force(0);
+  s.water = 1;
+  ctx.state.survival.thirst = 80;
+  const inv = ctx.get('inventory');
+  const flaskIdx = inv.indexOf('water_flask_full');
+  if (flaskIdx >= 0) inv.replace(flaskIdx, 'water_flask');
+  else if (inv.indexOf('water_flask') < 0) inv.add('water_flask', 1);
+  b.useCatcher(s);
+  const out = { crafted, filled, thirst: ctx.state.survival.thirst, left: s.water, full: ctx.get('inventory').count('water_flask_full'),
+    saved: b.save().structures.find((x) => x.item === 'rain_catcher')?.water };
+  b.remove(s);
+  return out;
+});
+check('rain catcher crafts and fills while it rains', rc.crafted && rc.filled > 0.005, JSON.stringify(rc));
+check('rain catcher quenches thirst and fills a flask', rc.thirst > 90 && rc.full >= 1 && rc.left < 0.5, JSON.stringify(rc));
+check('rain catcher water level is saved', typeof rc.saved === 'number');
+
 // ── 8. Raft: place on open water, board, paddle, disembark ──────────────────
 // Board with a real E press from the shore: the same press must not also count as "Step ashore".
 const shoreRaft = await S(() => {

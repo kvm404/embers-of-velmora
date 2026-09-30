@@ -56,6 +56,7 @@ Raw Crab, Flint, Palm Leaves, Sun Shard (story).
 | Campfire | 5 Wood, 4 Stone | cook, heal, save/respawn point |
 | Water Flask | 2 Palm Leaves, 1 Fiber | carry water |
 | Lean-to Shelter | 8 Wood, 6 Palm Leaves, 4 Fiber | sleep (skip night), respawn |
+| Rain Catcher | 4 Wood, 4 Palm Leaves, 3 Fiber | fills in the rain: drink or fill a flask |
 | Raft | 12 Wood, 8 Fiber, 4 Palm Leaves | reach the lighthouse rock |
 
 ### Story beats (quest log `J`)

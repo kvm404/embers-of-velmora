@@ -104,6 +104,10 @@ export class Quests implements System {
       if (item === 'stone_axe') { this.hasAxe = true; this.refresh(); }
       if (item === 'torch') this.tip('torch', 'Press F to light or douse your torch. Stalkers keep away from the flame.');
       if (item === 'raft') this.tip('raftCraft', 'Equip the raft and look out over open sea to launch it.');
+      if (item === 'rain_catcher') this.tip('catcherCraft', 'Place the rain catcher in the open. When it rains, drink from it or fill your flask with E.');
+    });
+    ev.on('weather:changed', ({ raining }) => {
+      if (raining && this.ctx.state.started) this.tip('rain', 'Rain! A rain catcher (Tab → crafting) collects fresh water while it pours.');
     });
     ev.on('inventory:changed', () => {
       const inv = this.inv;

@@ -3,7 +3,7 @@ export type ItemId =
   | 'coconut' | 'berries' | 'raw_fish' | 'cooked_fish' | 'raw_crab' | 'cooked_crab' | 'raw_meat' | 'cooked_meat'
   | 'water_flask' | 'water_flask_full'
   | 'stone_axe' | 'spear' | 'torch'
-  | 'campfire' | 'shelter' | 'raft'
+  | 'campfire' | 'shelter' | 'raft' | 'rain_catcher'
   | 'sun_shard';
 
 export type ItemCategory = 'resource' | 'food' | 'tool' | 'placeable' | 'quest';
@@ -41,6 +41,7 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   torch: { id: 'torch', name: 'Torch', description: 'Light in the dark. Keeps stalkers away.', category: 'tool', stack: 1, icon: 'torch', tool: { damage: 8, chop: 0, mine: 0, reach: 2.2, cooldown: 0.6 } },
   campfire: { id: 'campfire', name: 'Campfire', description: 'Cook food, rest, and set your respawn point.', category: 'placeable', stack: 3, icon: 'campfire' },
   shelter: { id: 'shelter', name: 'Lean-to Shelter', description: 'Sleep through the night.', category: 'placeable', stack: 1, icon: 'shelter' },
+  rain_catcher: { id: 'rain_catcher', name: 'Rain Catcher', description: 'A leaf funnel over a bowl. Fills when it rains; drink or fill your flask.', category: 'placeable', stack: 1, icon: 'rain_catcher' },
   raft: { id: 'raft', name: 'Raft', description: 'Carries you across open water.', category: 'placeable', stack: 1, icon: 'raft' },
   sun_shard: { id: 'sun_shard', name: 'Sun Shard', description: 'Warm to the touch. It hums.', category: 'quest', stack: 3, icon: 'sun_shard' },
 };
@@ -60,6 +61,7 @@ export const RECIPES: Recipe[] = [
   { result: 'spear', count: 1, cost: { wood: 3, flint: 1, fiber: 2 } },
   { result: 'water_flask', count: 1, cost: { palm_leaf: 2, fiber: 1 } },
   { result: 'shelter', count: 1, cost: { wood: 8, palm_leaf: 6, fiber: 4 } },
+  { result: 'rain_catcher', count: 1, cost: { wood: 4, palm_leaf: 4, fiber: 3 } },
   { result: 'raft', count: 1, cost: { wood: 12, fiber: 8, palm_leaf: 4 } },
   { result: 'cooked_fish', count: 1, cost: { raw_fish: 1 }, needsFire: true },
   { result: 'cooked_crab', count: 1, cost: { raw_crab: 1 }, needsFire: true },

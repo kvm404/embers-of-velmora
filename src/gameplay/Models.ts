@@ -448,6 +448,21 @@ function miniRaft(): THREE.Group {
   return g;
 }
 
+function miniRainCatcher(): THREE.Group {
+  const g = new THREE.Group();
+  const bowl = mesh(new THREE.CylinderGeometry(0.1, 0.075, 0.07, 10), mat(0x6a4a2e));
+  bowl.position.y = -0.08;
+  g.add(bowl);
+  const funnel = mesh(faceColors(new THREE.ConeGeometry(0.15, 0.16, 8, 1, true).rotateX(Math.PI), COLORS.palm, 0.2), vcMat({ side: THREE.DoubleSide }));
+  funnel.position.y = 0.06;
+  g.add(funnel);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    g.add(stick(V(Math.cos(a) * 0.13, -0.11, Math.sin(a) * 0.13), V(Math.cos(a) * 0.04, 0.16, Math.sin(a) * 0.04), 0.01, 0.008, mat(COLORS.bark)));
+  }
+  return g;
+}
+
 function stoneItem(): THREE.Group {
   const g = new THREE.Group();
   g.add(mesh(faceColors(rockGeo(0.065, 31), COLORS.stone, 0.15), vcMat()));
@@ -487,6 +502,7 @@ export function itemModel(id: ItemId): THREE.Group {
     case 'campfire': return miniCampfire();
     case 'shelter': return miniShelter();
     case 'raft': return miniRaft();
+    case 'rain_catcher': return miniRainCatcher();
   }
 }
 
@@ -563,6 +579,64 @@ export function shelterModel(): THREE.Group {
   const bed = mesh(faceColors(roughen(new THREE.BoxGeometry(1.9, 0.1, 1.2, 4, 1, 3), 0.04, 4), COLORS.dryLeaf, 0.2), vcMat());
   bed.position.set(0, 0.05, 0.95);
   g.add(bed);
+  return g;
+}
+
+/**
+ * Rain catcher: a lashed tripod holding a palm-leaf funnel over a wooden basin.
+ * The child named 'water' is the basin's water surface (Building scales it with the fill).
+ */
+export function rainCatcherModel(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'rain_catcher';
+  const wood = mat(COLORS.bark);
+  // Basin: a hollowed log bowl with a rim.
+  const bowl = mesh(faceColors(new THREE.CylinderGeometry(0.42, 0.34, 0.3, 14, 1, true), 0x6a4a2e, 0.12), vcMat({ side: THREE.DoubleSide }));
+  bowl.position.y = 0.15;
+  g.add(bowl);
+  const floor = mesh(new THREE.CircleGeometry(0.34, 14).rotateX(-Math.PI / 2), mat(0x4a321e));
+  floor.position.y = 0.02;
+  g.add(floor);
+  const rim = mesh(new THREE.TorusGeometry(0.42, 0.035, 5, 16).rotateX(Math.PI / 2), mat(COLORS.handle));
+  rim.position.y = 0.3;
+  g.add(rim);
+  const water = mesh(new THREE.CircleGeometry(0.39, 16).rotateX(-Math.PI / 2),
+    mat(0x2f6f8f, { rough: 0.05, metal: 0.1, transparent: true, opacity: 0.85 }), false);
+  water.name = 'water';
+  water.position.y = 0.04;
+  water.visible = false;
+  g.add(water);
+  // Tripod of lashed poles.
+  const top = V(0, 1.75, 0);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.3;
+    g.add(stick(V(Math.cos(a) * 0.72, 0, Math.sin(a) * 0.72), top, 0.045, 0.035, wood));
+  }
+  const lash = mesh(new THREE.TorusGeometry(0.06, 0.02, 4, 8).rotateX(Math.PI / 2), mat(COLORS.rope));
+  lash.position.set(0, 1.6, 0);
+  g.add(lash);
+  // Funnel of overlapping palm leaves, spout over the basin.
+  const rnd = mulberry32(57);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    const geo = faceColors(new THREE.PlaneGeometry(0.42, 0.9, 1, 3), rnd() > 0.25 ? COLORS.palm : COLORS.dryLeaf, 0.18);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let k = 0; k < pos.count; k++) {
+      const y = pos.getY(k), x = pos.getX(k);
+      pos.setX(k, x * (0.35 + (y + 0.45) * 0.9)); // narrow at the spout
+      pos.setZ(k, -Math.abs(x) * 0.25);
+    }
+    geo.computeVertexNormals();
+    const leaf = mesh(geo, vcMat({ side: THREE.DoubleSide }));
+    leaf.position.set(Math.cos(a) * 0.36, 1.08, Math.sin(a) * 0.36);
+    leaf.rotation.set(0, -a + Math.PI / 2, 0);
+    leaf.rotateX(-0.95);
+    g.add(leaf);
+  }
+  // Spout: a rolled leaf pointing down into the basin.
+  const spout = mesh(faceColors(new THREE.CylinderGeometry(0.07, 0.03, 0.35, 8, 1, true), COLORS.palm, 0.2), vcMat({ side: THREE.DoubleSide }));
+  spout.position.y = 0.6;
+  g.add(spout);
   return g;
 }
 

@@ -8,18 +8,22 @@ import type { PlayerController } from '../player/PlayerController';
 import type { Particles, Emitter } from '../fx/Particles';
 import { ITEMS, type ItemId } from './Items';
 import type { Inventory } from './Inventory';
-import { campfireModel, disposeModel, shelterModel, raftModel } from './Models';
+import { campfireModel, disposeModel, rainCatcherModel, shelterModel, raftModel } from './Models';
 import { dryPointNear, isDryLand } from '../world/dryLand';
 
-export type Placeable = 'campfire' | 'shelter' | 'raft';
-const PLACEABLES: readonly Placeable[] = ['campfire', 'shelter', 'raft'];
+export type Placeable = 'campfire' | 'shelter' | 'raft' | 'rain_catcher';
+const PLACEABLES: readonly Placeable[] = ['campfire', 'shelter', 'raft', 'rain_catcher'];
 
 /** Footprint radius (m) used for spacing and the ghost distance. */
-const FOOTPRINT: Record<Placeable, number> = { campfire: 0.9, shelter: 1.8, raft: 1.7 };
+const FOOTPRINT: Record<Placeable, number> = { campfire: 0.9, shelter: 1.8, raft: 1.7, rain_catcher: 0.8 };
 /** Half extents for the overlap test. */
 const BOX: Record<Placeable, [number, number, number]> = {
-  campfire: [0.7, 0.4, 0.7], shelter: [1.4, 0.8, 1.1], raft: [1.0, 0.4, 1.45],
+  campfire: [0.7, 0.4, 0.7], shelter: [1.4, 0.8, 1.1], raft: [1.0, 0.4, 1.45], rain_catcher: [0.7, 0.8, 0.7],
 };
+/** Rain catcher: fraction of the basin filled per second at full rain (~100 s of downpour). */
+const CATCH_RATE = 1 / 100;
+/** Thirst restored by a full basin. */
+const CATCH_THIRST = 70;
 const RAFT_SPEED = 4.2;
 const RAFT_ACCEL = 0.9;
 const RAFT_TURN = 1.1;
@@ -36,13 +40,16 @@ interface Structure {
   emitters: Emitter[];
   /** Entry in state.campfires (campfire only). */
   fire?: { x: number; y: number; z: number };
+  /** Rain catcher fill, 0..1, and its water surface mesh. */
+  water?: number;
+  waterMesh?: THREE.Object3D;
   /** Raft motion state. */
   vel?: THREE.Vector2;
   bob?: number;
 }
 
 interface BuildingSave {
-  structures: Array<{ item: Placeable; x: number; y: number; z: number; yaw: number }>;
+  structures: Array<{ item: Placeable; x: number; y: number; z: number; yaw: number; water?: number }>;
   aboard: number;
 }
 
@@ -89,6 +96,7 @@ export class Building implements System {
       campfire: new R.Cuboid(...BOX.campfire),
       shelter: new R.Cuboid(...BOX.shelter),
       raft: new R.Cuboid(...BOX.raft),
+      rain_catcher: new R.Cuboid(...BOX.rain_catcher),
     };
     this.standShape = new R.Capsule(0.5, 0.33);
     // Fixed pool of lights so the light count (and every shader) never changes.
@@ -134,7 +142,8 @@ export class Building implements System {
   }
 
   private buildModel(item: Placeable): THREE.Group {
-    return item === 'campfire' ? campfireModel() : item === 'shelter' ? shelterModel() : raftModel();
+    return item === 'campfire' ? campfireModel() : item === 'shelter' ? shelterModel()
+      : item === 'rain_catcher' ? rainCatcherModel() : raftModel();
   }
 
   /** Validity for placing `item` at x,z. Returns an error hint or null. */
@@ -278,6 +287,16 @@ export class Building implements System {
       targets.register(roof, target);
       targets.register(bed, target);
       if (!opts.silent) this.setRespawnNear(x, y, z, 'shelter', yaw);
+    } else if (item === 'rain_catcher') {
+      const post = col(R.ColliderDesc.cylinder(0.85, 0.55).setTranslation(0, 0.85, 0).setCollisionGroups(solid));
+      s.water = 0;
+      s.waterMesh = group.getObjectByName('water') ?? undefined;
+      targets.register(post, {
+        kind: 'rain_catcher', material: 'wood', position: group.position, reach: 3,
+        get label() { return `Rain Catcher · ${Math.round((s.water ?? 0) * 100)}% full`; },
+        interactLabel: 'Drink / fill flask', interact: () => this.useCatcher(s),
+      });
+      this.syncCatcher(s);
     } else {
       const hull = col(R.ColliderDesc.cuboid(1.0, 0.2, 1.45).setTranslation(0, 0.1, 0).setCollisionGroups(solid));
       targets.register(hull, {
@@ -407,6 +426,57 @@ export class Building implements System {
       const pc = this.pc;
       if (pc && !this.aboard) pc.frozen = false;
     }
+  }
+
+  // ── rain catcher ──────────────────────────────────────────────────────────
+  private fillCatcher(s: Structure, dt: number): void {
+    const rain = this.ctx.state.weather.rain;
+    if (rain <= 0.02 || s.water! >= 1) return;
+    const before = s.water!;
+    s.water = Math.min(1, before + rain * CATCH_RATE * dt);
+    if (Math.floor(before * 20) !== Math.floor(s.water * 20)) this.syncCatcher(s);
+  }
+
+  /** Water surface height and visibility follow the fill level. */
+  private syncCatcher(s: Structure): void {
+    const m = s.waterMesh;
+    if (!m) return;
+    const w = s.water ?? 0;
+    m.visible = w > 0.02;
+    m.position.y = 0.04 + w * 0.22;
+  }
+
+  /** E on a rain catcher: drink what you need, then fill an empty flask with what's left. */
+  private useCatcher(s: Structure): void {
+    const { state, events } = this.ctx;
+    const w = s.water ?? 0;
+    if (w < 0.08) {
+      events.emit('toast', { text: 'The basin is dry. It fills when it rains.', kind: 'info' });
+      return;
+    }
+    let used = false;
+    const need = 100 - state.survival.thirst;
+    if (need > 3) {
+      const take = Math.min(w, need / CATCH_THIRST);
+      s.water = w - take;
+      events.emit('player:drink', { amount: take * CATCH_THIRST });
+      used = true;
+    }
+    const inv = this.ctx.get<Inventory>('inventory');
+    const flask = inv ? inv.indexOf('water_flask') : -1;
+    if (inv && flask >= 0 && (s.water ?? 0) >= 0.5) {
+      s.water! -= 0.5;
+      inv.replace(flask, 'water_flask_full');
+      events.emit('item:pickup', { item: 'water_flask_full', count: 1 });
+      events.emit('toast', { text: 'Filled your flask from the rain catcher.', kind: 'good' });
+      used = true;
+    }
+    if (!used) {
+      events.emit('toast', {
+        text: flask >= 0 ? 'Not enough water to fill a flask yet.' : 'You\'re not thirsty.', kind: 'info',
+      });
+    }
+    this.syncCatcher(s);
   }
 
   // ── raft ──────────────────────────────────────────────────────────────────
@@ -555,7 +625,10 @@ export class Building implements System {
     this.updateLights();
     if (state.paused) return;
     this.updateSleep(dt);
-    for (const s of this.structures) if (s.item === 'raft' && s !== this.aboard) this.floatRaft(s, dt);
+    for (const s of this.structures) {
+      if (s.item === 'raft' && s !== this.aboard) this.floatRaft(s, dt);
+      else if (s.water !== undefined) this.fillCatcher(s, dt);
+    }
     if (this.aboard) {
       if (state.player.alive) this.driveRaft(this.aboard, dt);
       if (this.ghost) this.ghost.group.visible = false;
@@ -601,7 +674,10 @@ export class Building implements System {
   // ── persistence ───────────────────────────────────────────────────────────
   save(): BuildingSave {
     return {
-      structures: this.structures.map((s) => ({ item: s.item, x: s.group.position.x, y: s.group.position.y, z: s.group.position.z, yaw: s.yaw })),
+      structures: this.structures.map((s) => ({
+        item: s.item, x: s.group.position.x, y: s.group.position.y, z: s.group.position.z, yaw: s.yaw,
+        ...(s.water !== undefined ? { water: Math.round(s.water * 1000) / 1000 } : {}),
+      })),
       aboard: this.aboard ? this.structures.indexOf(this.aboard) : -1,
     };
   }
@@ -612,7 +688,11 @@ export class Building implements System {
     const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     for (const s of Array.isArray(d.structures) ? d.structures : []) {
       if (!s || !PLACEABLES.includes(s.item) || !ok(s.x) || !ok(s.y) || !ok(s.z)) continue;
-      this.place(s.item, s.x, s.y, s.z, ok(s.yaw) ? s.yaw : 0, { silent: true });
+      const placed = this.place(s.item, s.x, s.y, s.z, ok(s.yaw) ? s.yaw : 0, { silent: true });
+      if (placed.water !== undefined && ok(s.water)) {
+        placed.water = Math.min(1, Math.max(0, s.water));
+        this.syncCatcher(placed);
+      }
     }
     const a = d.aboard ?? -1;
     if (a >= 0 && this.structures[a]?.item === 'raft') this.board(this.structures[a]);
