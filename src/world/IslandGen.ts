@@ -441,9 +441,10 @@ export class IslandGen {
     const h10 = this.heights[j * n + i + 1];
     const h01 = this.heights[(j + 1) * n + i];
     const h11 = this.heights[(j + 1) * n + i + 1];
-    // Match the triangle split used by the mesh/heightfield (diagonal from 00 to 11).
-    if (tx >= tz) return h00 + (h10 - h00) * tx + (h11 - h10) * tz;
-    return h00 + (h11 - h01) * tx + (h01 - h00) * tz;
+    // Match the triangle split of the render mesh (PlaneGeometry) and the Rapier heightfield:
+    // both cut each cell along the 01–10 diagonal.
+    if (tx + tz <= 1) return h00 + (h10 - h00) * tx + (h01 - h00) * tz;
+    return h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
   }
 
   normalAt(x: number, z: number): [number, number, number] {

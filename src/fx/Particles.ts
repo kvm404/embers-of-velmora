@@ -313,8 +313,16 @@ export class Particles implements System {
     ctx.scene.add(this.add.points, this.alpha.points);
 
     const ev = ctx.events;
-    ev.on('harvest:hit', ({ kind, position, material }) => this.burstFor(material, kind, position));
-    ev.on('player:hit', ({ kind, position, material }) => this.burstFor(material, kind, position));
+    // A swing emits 'player:hit' and then the target's 'harvest:hit'; burst once.
+    let lastPlayerHit = -1e9;
+    ev.on('harvest:hit', ({ kind, position, material }) => {
+      if (performance.now() - lastPlayerHit < 120) return;
+      this.burstFor(material, kind, position);
+    });
+    ev.on('player:hit', ({ kind, position, material }) => {
+      lastPlayerHit = performance.now();
+      this.burstFor(material, kind, position);
+    });
     ev.on('harvest:done', ({ kind, position }) => {
       const k = kind.toLowerCase();
       if (/tree|palm|log|wood/.test(k)) { this.emit('woodChips', position, 24, { scale: 1.3 }); this.emit('leaves', { x: position.x, y: position.y + 3, z: position.z }, 30, { scale: 1.4 }); }

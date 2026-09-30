@@ -46,8 +46,9 @@ float gTerrainH(vec2 p) {
   float h10 = texelFetch(uHeight, i + ivec2(1, 0), 0).r;
   float h01 = texelFetch(uHeight, i + ivec2(0, 1), 0).r;
   float h11 = texelFetch(uHeight, i + ivec2(1, 1), 0).r;
-  return t.x >= t.y ? h00 + (h10 - h00) * t.x + (h11 - h10) * t.y
-                     : h00 + (h11 - h01) * t.x + (h01 - h00) * t.y;
+  // Same 01–10 triangle split as the terrain mesh and IslandGen.heightAt.
+  return t.x + t.y <= 1.0 ? h00 + (h10 - h00) * t.x + (h01 - h00) * t.y
+                          : h11 + (h01 - h11) * (1.0 - t.x) + (h10 - h11) * (1.0 - t.y);
 }
 `;
 

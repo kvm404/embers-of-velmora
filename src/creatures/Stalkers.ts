@@ -353,7 +353,7 @@ export class Stalkers extends BeastSpecies<Stalker> {
         const lead = Math.min(0.35, dist / 20);
         s.wantYaw = yawOf(pl.feet.x + pl.velocity.x * lead - p.x, pl.feet.z + pl.velocity.z * lead - p.z);
         s.wantSpeed = 9.5;
-        if (dist < HIT_R && s.attackCd <= 0 && pl.alive) {
+        if (s.attackCd <= 0 && pl.alive && this.canStrike(s, dist, HIT_R)) {
           const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
           events.emit('player:hurt', { amount: DAMAGE, source: 'stalker' });
           events.emit('creature:attack', { kind: 'stalker', position: { x: p.x + fx * 0.7, y: p.groundY + 0.8, z: p.z + fz * 0.7 } });

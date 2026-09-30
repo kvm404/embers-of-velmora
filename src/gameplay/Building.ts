@@ -8,18 +8,22 @@ import type { PlayerController } from '../player/PlayerController';
 import type { Particles, Emitter } from '../fx/Particles';
 import { ITEMS, type ItemId } from './Items';
 import type { Inventory } from './Inventory';
-import { campfireModel, shelterModel, raftModel } from './Models';
+import { campfireModel, disposeModel, rainCatcherModel, shelterModel, raftModel } from './Models';
 import { dryPointNear, isDryLand } from '../world/dryLand';
 
-export type Placeable = 'campfire' | 'shelter' | 'raft';
-const PLACEABLES: readonly Placeable[] = ['campfire', 'shelter', 'raft'];
+export type Placeable = 'campfire' | 'shelter' | 'raft' | 'rain_catcher';
+const PLACEABLES: readonly Placeable[] = ['campfire', 'shelter', 'raft', 'rain_catcher'];
 
 /** Footprint radius (m) used for spacing and the ghost distance. */
-const FOOTPRINT: Record<Placeable, number> = { campfire: 0.9, shelter: 1.8, raft: 1.7 };
+const FOOTPRINT: Record<Placeable, number> = { campfire: 0.9, shelter: 1.8, raft: 1.7, rain_catcher: 0.8 };
 /** Half extents for the overlap test. */
 const BOX: Record<Placeable, [number, number, number]> = {
-  campfire: [0.7, 0.4, 0.7], shelter: [1.4, 0.8, 1.1], raft: [1.0, 0.4, 1.45],
+  campfire: [0.7, 0.4, 0.7], shelter: [1.4, 0.8, 1.1], raft: [1.0, 0.4, 1.45], rain_catcher: [0.7, 0.8, 0.7],
 };
+/** Rain catcher: fraction of the basin filled per second at full rain (~100 s of downpour). */
+const CATCH_RATE = 1 / 100;
+/** Thirst restored by a full basin. */
+const CATCH_THIRST = 70;
 const RAFT_SPEED = 4.2;
 const RAFT_ACCEL = 0.9;
 const RAFT_TURN = 1.1;
@@ -36,13 +40,16 @@ interface Structure {
   emitters: Emitter[];
   /** Entry in state.campfires (campfire only). */
   fire?: { x: number; y: number; z: number };
+  /** Rain catcher fill, 0..1, and its water surface mesh. */
+  water?: number;
+  waterMesh?: THREE.Object3D;
   /** Raft motion state. */
   vel?: THREE.Vector2;
   bob?: number;
 }
 
 interface BuildingSave {
-  structures: Array<{ item: Placeable; x: number; y: number; z: number; yaw: number }>;
+  structures: Array<{ item: Placeable; x: number; y: number; z: number; yaw: number; water?: number }>;
   aboard: number;
 }
 
@@ -55,13 +62,20 @@ export class Building implements System {
   readonly name = 'building';
   private ctx!: GameContext;
   readonly structures: Structure[] = [];
+  /** Extra rotation of the placement ghost, stepped with RMB. */
+  private ghostTurn = 0;
+  private readonly ghostModels = new Map<Placeable, THREE.Group>();
   private ghost: { item: Placeable; group: THREE.Group; valid: boolean; x: number; y: number; z: number; yaw: number } | null = null;
   private ghostOk!: THREE.MeshBasicMaterial;
   private ghostBad!: THREE.MeshBasicMaterial;
   private shapes!: Record<Placeable, RAPIER.Cuboid>;
+  /** Roughly the player's capsule, for respawn/landing clearance. */
+  private standShape!: RAPIER.Capsule;
   private lights: THREE.PointLight[] = [];
   private readonly nearFires: Array<Structure | null> = new Array(CAMPFIRE_LIGHTS).fill(null);
   private boardedFrame = false;
+  private landing: THREE.Vector3 | null = null;
+  private landingAge = 0;
   /** The raft the player is standing on, if any. */
   aboard: Structure | null = null;
   private jumpConfirm = 0;
@@ -82,7 +96,9 @@ export class Building implements System {
       campfire: new R.Cuboid(...BOX.campfire),
       shelter: new R.Cuboid(...BOX.shelter),
       raft: new R.Cuboid(...BOX.raft),
+      rain_catcher: new R.Cuboid(...BOX.rain_catcher),
     };
+    this.standShape = new R.Capsule(0.5, 0.33);
     // Fixed pool of lights so the light count (and every shader) never changes.
     for (let i = 0; i < CAMPFIRE_LIGHTS; i++) {
       const l = new THREE.PointLight(0xff8a3c, 0, 22, 1.6);
@@ -110,18 +126,24 @@ export class Building implements System {
     }
     if (!item || !PLACEABLES.includes(item as Placeable)) return;
     const p = item as Placeable;
-    const group = this.buildModel(p);
-    group.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) { m.material = this.ghostOk; m.castShadow = false; m.receiveShadow = false; }
-    });
+    // One ghost model per placeable, reused across equips (no geometry churn).
+    let group = this.ghostModels.get(p);
+    if (!group) {
+      group = this.buildModel(p);
+      group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) { m.material = this.ghostOk; m.castShadow = false; m.receiveShadow = false; }
+      });
+      this.ghostModels.set(p, group);
+    }
     group.visible = false;
     this.ctx.scene.add(group);
     this.ghost = { item: p, group, valid: false, x: 0, y: 0, z: 0, yaw: 0 };
   }
 
   private buildModel(item: Placeable): THREE.Group {
-    return item === 'campfire' ? campfireModel() : item === 'shelter' ? shelterModel() : raftModel();
+    return item === 'campfire' ? campfireModel() : item === 'shelter' ? shelterModel()
+      : item === 'rain_catcher' ? rainCatcherModel() : raftModel();
   }
 
   /** Validity for placing `item` at x,z. Returns an error hint or null. */
@@ -180,7 +202,8 @@ export class Building implements System {
     const x = p.feet.x - Math.sin(p.yaw) * d;
     const z = p.feet.z - Math.cos(p.yaw) * d;
     // Shelter/campfire open side toward the player; raft bow away.
-    const yaw = item === 'raft' ? p.yaw : p.yaw + Math.PI;
+    if (input.enabled && input.wasPressed('secondary')) this.ghostTurn = (this.ghostTurn + Math.PI / 4) % (Math.PI * 2);
+    const yaw = (item === 'raft' ? p.yaw : p.yaw + Math.PI) + this.ghostTurn;
     const { y, error } = this.check(item, x, z, yaw);
     g.x = x; g.y = y; g.z = z; g.yaw = yaw;
     g.valid = !error;
@@ -192,7 +215,7 @@ export class Building implements System {
     const it = state.interaction;
     it.label = `Place ${ITEMS[item].name}`;
     it.action = g.valid ? '[LMB] Place' : null;
-    it.hint = error;
+    it.hint = error ?? '[RMB] Rotate';
     it.health = null;
     if (input.enabled && input.wasPressed('primary')) {
       if (!g.valid) {
@@ -264,6 +287,16 @@ export class Building implements System {
       targets.register(roof, target);
       targets.register(bed, target);
       if (!opts.silent) this.setRespawnNear(x, y, z, 'shelter', yaw);
+    } else if (item === 'rain_catcher') {
+      const post = col(R.ColliderDesc.cylinder(0.85, 0.55).setTranslation(0, 0.85, 0).setCollisionGroups(solid));
+      s.water = 0;
+      s.waterMesh = group.getObjectByName('water') ?? undefined;
+      targets.register(post, {
+        kind: 'rain_catcher', material: 'wood', position: group.position, reach: 3,
+        get label() { return `Rain Catcher · ${Math.round((s.water ?? 0) * 100)}% full`; },
+        interactLabel: 'Drink / fill flask', interact: () => this.useCatcher(s),
+      });
+      this.syncCatcher(s);
     } else {
       const hull = col(R.ColliderDesc.cuboid(1.0, 0.2, 1.45).setTranslation(0, 0.1, 0).setCollisionGroups(solid));
       targets.register(hull, {
@@ -283,6 +316,7 @@ export class Building implements System {
     for (const c of s.colliders) targets.unregister(c);
     physics.world.removeRigidBody(s.body);
     s.group.removeFromParent();
+    disposeModel(s.group);
     const fx = this.particles;
     for (const e of s.emitters) fx?.removeEmitter(e);
     if (s.fire) {
@@ -294,19 +328,34 @@ export class Building implements System {
     if (i >= 0) this.structures.splice(i, 1);
   }
 
+  /** Room for the player's capsule at (x, y, z) feet: no tree, rock or structure in the way. */
+  private readonly standClear = (x: number, y: number, z: number): boolean => {
+    const { physics } = this.ctx;
+    let hit = false;
+    this.q.identity();
+    physics.world.intersectionsWithShape(
+      { x, y: y + 0.95, z }, this.q, this.standShape,
+      () => { hit = true; return false; },
+      physics.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      interactionGroups(0xffff, Groups.STATIC | Groups.DYNAMIC),
+    );
+    return !hit;
+  };
+
   private setRespawnNear(x: number, y: number, z: number, source: 'campfire' | 'shelter', yaw = 0): void {
     const { world, state, events } = this.ctx;
     let spot: { x: number; y: number; z: number } | null;
     if (source === 'shelter') {
       // Just in front of the open side, else somewhere clear of the frame.
       const px = x - Math.sin(yaw) * 1.3, pz = z - Math.cos(yaw) * 1.3;
-      spot = isDryLand(world, px, pz)
+      const clear = this.standClear;
+      spot = isDryLand(world, px, pz) && clear(px, world.heightAt(px, pz), pz)
         ? { x: px, y: world.heightAt(px, pz), z: pz }
-        : dryPointNear(world, x, z, [2.8, 4.5], Math.atan2(-Math.cos(yaw), -Math.sin(yaw)));
+        : dryPointNear(world, x, z, [2.8, 4.5], Math.atan2(-Math.cos(yaw), -Math.sin(yaw)), clear);
     } else {
       // Beside the fire, preferring the side the player is standing on.
       const dx = state.player.feet.x - x, dz = state.player.feet.z - z;
-      spot = dryPointNear(world, x, z, [1.7, 2.8, 4.5], Math.atan2(dz, dx));
+      spot = dryPointNear(world, x, z, [1.7, 2.8, 4.5], Math.atan2(dz, dx), this.standClear);
     }
     if (!spot) {
       // Nowhere dry next to it (a campfire on a sandbar): keep waking on the beach.
@@ -379,6 +428,57 @@ export class Building implements System {
     }
   }
 
+  // ── rain catcher ──────────────────────────────────────────────────────────
+  private fillCatcher(s: Structure, dt: number): void {
+    const rain = this.ctx.state.weather.rain;
+    if (rain <= 0.02 || s.water! >= 1) return;
+    const before = s.water!;
+    s.water = Math.min(1, before + rain * CATCH_RATE * dt);
+    if (Math.floor(before * 100) !== Math.floor(s.water * 100)) this.syncCatcher(s);
+  }
+
+  /** Water surface height and visibility follow the fill level. */
+  private syncCatcher(s: Structure): void {
+    const m = s.waterMesh;
+    if (!m) return;
+    const w = s.water ?? 0;
+    m.visible = w > 0.02;
+    m.position.y = 0.04 + w * 0.22;
+  }
+
+  /** E on a rain catcher: drink what you need, then fill an empty flask with what's left. */
+  private useCatcher(s: Structure): void {
+    const { state, events } = this.ctx;
+    const w = s.water ?? 0;
+    if (w < 0.08) {
+      events.emit('toast', { text: 'The basin is dry. It fills when it rains.', kind: 'info' });
+      return;
+    }
+    let used = false;
+    const need = 100 - state.survival.thirst;
+    if (need > 3) {
+      const take = Math.min(w, need / CATCH_THIRST);
+      s.water = w - take;
+      events.emit('player:drink', { amount: take * CATCH_THIRST });
+      used = true;
+    }
+    const inv = this.ctx.get<Inventory>('inventory');
+    const flask = inv ? inv.indexOf('water_flask') : -1;
+    if (inv && flask >= 0 && (s.water ?? 0) >= 0.5) {
+      s.water! -= 0.5;
+      inv.replace(flask, 'water_flask_full');
+      events.emit('item:pickup', { item: 'water_flask_full', count: 1 });
+      events.emit('toast', { text: 'Filled your flask from the rain catcher.', kind: 'good' });
+      used = true;
+    }
+    if (!used) {
+      events.emit('toast', {
+        text: flask >= 0 ? 'Not enough water to fill a flask yet.' : 'You\'re not thirsty.', kind: 'info',
+      });
+    }
+    this.syncCatcher(s);
+  }
+
   // ── raft ──────────────────────────────────────────────────────────────────
   board(s: Structure): void {
     const { state, events } = this.ctx;
@@ -388,6 +488,7 @@ export class Building implements System {
     // The E press that boarded is still "pressed" when driveRaft runs this frame; don't
     // let it count as "Step ashore" too.
     this.boardedFrame = true;
+    this.landingAge = 0;
     pc.frozen = true;
     state.player.inWater = false;
     state.player.underwater = false;
@@ -420,7 +521,7 @@ export class Building implements System {
         const a = (i / 20) * Math.PI * 2;
         const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
         const h = world.heightAt(x, z);
-        if (h < world.waterHeightAt(x, z) + 0.15 || world.normalAt(x, z)[1] < 0.72) continue;
+        if (h < world.waterHeightAt(x, z) + 0.15 || world.normalAt(x, z)[1] < 0.72 || !this.standClear(x, h, z)) continue;
         if (r < bestD) { bestD = r; best = this.landSpot.set(x, h, z); }
       }
       if (best) break;
@@ -470,7 +571,13 @@ export class Building implements System {
       this.particles?.emit('splash', { x: pos.x + Math.cos(s.yaw) * 1.2 * side, y: pos.y, z: pos.z - Math.sin(s.yaw) * 1.2 * side }, 5, { scale: 0.7, speed: 0.6 });
     }
     // Prompt + E.
-    const landing = this.findLanding(s);
+    // The landing search samples 160 spots; a few times a second is plenty for the prompt.
+    this.landingAge -= dt;
+    if (this.landingAge <= 0 || (input.enabled && input.wasPressed('interact'))) {
+      this.landing = this.findLanding(s);
+      this.landingAge = 0.25;
+    }
+    const landing = this.landing;
     const it = state.interaction;
     it.label = 'Raft';
     it.action = landing ? '[E] Step ashore' : '[E] Jump into the water';
@@ -518,7 +625,10 @@ export class Building implements System {
     this.updateLights();
     if (state.paused) return;
     this.updateSleep(dt);
-    for (const s of this.structures) if (s.item === 'raft' && s !== this.aboard) this.floatRaft(s, dt);
+    for (const s of this.structures) {
+      if (s.item === 'raft' && s !== this.aboard) this.floatRaft(s, dt);
+      else if (s.water !== undefined) this.fillCatcher(s, dt);
+    }
     if (this.aboard) {
       if (state.player.alive) this.driveRaft(this.aboard, dt);
       if (this.ghost) this.ghost.group.visible = false;
@@ -564,7 +674,10 @@ export class Building implements System {
   // ── persistence ───────────────────────────────────────────────────────────
   save(): BuildingSave {
     return {
-      structures: this.structures.map((s) => ({ item: s.item, x: s.group.position.x, y: s.group.position.y, z: s.group.position.z, yaw: s.yaw })),
+      structures: this.structures.map((s) => ({
+        item: s.item, x: s.group.position.x, y: s.group.position.y, z: s.group.position.z, yaw: s.yaw,
+        ...(s.water !== undefined ? { water: Math.round(s.water * 1000) / 1000 } : {}),
+      })),
       aboard: this.aboard ? this.structures.indexOf(this.aboard) : -1,
     };
   }
@@ -575,7 +688,11 @@ export class Building implements System {
     const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
     for (const s of Array.isArray(d.structures) ? d.structures : []) {
       if (!s || !PLACEABLES.includes(s.item) || !ok(s.x) || !ok(s.y) || !ok(s.z)) continue;
-      this.place(s.item, s.x, s.y, s.z, ok(s.yaw) ? s.yaw : 0, { silent: true });
+      const placed = this.place(s.item, s.x, s.y, s.z, ok(s.yaw) ? s.yaw : 0, { silent: true });
+      if (placed.water !== undefined && ok(s.water)) {
+        placed.water = Math.min(1, Math.max(0, s.water));
+        this.syncCatcher(placed);
+      }
     }
     const a = d.aboard ?? -1;
     if (a >= 0 && this.structures[a]?.item === 'raft') this.board(this.structures[a]);
@@ -585,6 +702,12 @@ export class Building implements System {
     this.leaveRaft(null);
     for (const s of [...this.structures]) this.remove(s);
     this.ctx.state.campfires.length = 0;
+    // Quitting mid-sleep must not leave the next run frozen behind a black screen.
+    if (this.sleepT >= 0) {
+      const pc = this.pc;
+      if (pc) pc.frozen = false;
+      this.ctx.events.emit('screen:fade', { to: 0, seconds: 0.3 });
+    }
     this.sleepT = -1;
   }
 }

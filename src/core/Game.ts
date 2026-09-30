@@ -18,6 +18,8 @@ export interface Settings {
   /** Environmental beds and ambient calls (surf, wind, birds...). */
   ambience: number;
   sensitivity: number; // multiplier, 1 = default
+  /** Vertical field of view in degrees. */
+  fov: number;
   invertY: boolean;
   showFps: boolean;
 }
@@ -58,6 +60,8 @@ export interface SharedState {
     alive: boolean;
     equipped: ItemId | null;
     torchLit: boolean;
+    /** Holding RMB to brace against animal attacks (gameplay/Interaction writes). */
+    blocking: boolean;
   };
   /** gameplay/Survival writes; 0..max. */
   survival: {
@@ -134,13 +138,13 @@ export class Game {
       player: {
         position: new THREE.Vector3(), feet: new THREE.Vector3(), velocity: new THREE.Vector3(),
         yaw: 0, pitch: 0, grounded: false, inWater: false, underwater: false,
-        sprinting: false, alive: true, equipped: null, torchLit: false,
+        sprinting: false, alive: true, equipped: null, torchLit: false, blocking: false,
       },
       survival: { health: 100, maxHealth: 100, hunger: 100, thirst: 100, stamina: 100, maxStamina: 100, oxygen: 100, maxOxygen: 100 },
       inventory: { slots: new Array(24).fill(null), selected: 0 },
       interaction: { label: null, action: null, hint: null, health: null },
       quest: { id: 'washed_ashore', title: 'Washed Ashore', objective: 'Look around the beach.', shards: 0, waypoint: null },
-      settings: { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.8, sensitivity: 1, invertY: false, showFps: false },
+      settings: { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.8, sensitivity: 1, fov: 70, invertY: false, showFps: false },
       campfires: [],
       paused: true,
       started: false,

@@ -116,6 +116,7 @@ export class Interaction implements System {
     if (!active) {
       if (!pc?.frozen) this.clearPrompt();
       this.pendingHit = null;
+      state.player.blocking = false;
       return;
     }
 
@@ -172,6 +173,11 @@ export class Interaction implements System {
       this.clearPrompt();
     }
 
+    // RMB: brace with whatever is in hand (placeables use RMB to rotate instead).
+    const eqDef = equipped ? ITEMS[equipped] : null;
+    state.player.blocking = input.enabled && input.isDown('secondary') && !state.player.inWater
+      && eqDef?.category !== 'placeable' && !eqDef?.food && state.survival.stamina > 5;
+
     if (!input.enabled) return;
 
     // E: interact / drink.
@@ -193,7 +199,7 @@ export class Interaction implements System {
         this.drink(this.water, true);
         return;
       }
-      if (this.cooldown <= 0) this.swing(equipped);
+      if (this.cooldown <= 0 && !state.player.blocking) this.swing(equipped);
     }
   }
 
@@ -216,8 +222,9 @@ export class Interaction implements System {
     const point = { x: this.point.x, y: this.point.y, z: this.point.z };
     if (t?.hit) {
       const damage = tool?.damage ?? FIST_DAMAGE;
-      t.hit(damage, tool ? item : null, point);
+      // 'player:hit' first: audio and particles skip the target's own 'harvest:hit' for the same blow.
       events.emit('player:hit', { kind: t.kind, material: t.material, damage, position: point });
+      t.hit(damage, tool ? item : null, point);
     } else if (!t) {
       // Glancing off terrain or a plain collider.
       this.particles?.emit('dust', point, 4, { scale: 0.5 });

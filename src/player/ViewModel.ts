@@ -175,6 +175,9 @@ export class ViewModel implements System {
   private swimT = 0;
   private land = 0;
   private jolt = 0;
+  private blockT = 0;
+  /** Photo mode: arms hidden along with the HUD. */
+  private photo = false;
   private paddleT = 0;
   private time = 0;
   private readonly pose: Pose = { ...REST };
@@ -192,6 +195,7 @@ export class ViewModel implements System {
     this.ctx = ctx;
     ctx.events.on('game:win', () => { this.won = true; });
     ctx.events.on('game:loaded', () => { this.won = false; });
+    ctx.events.on('game:explore', () => { this.won = false; });
     this.scene.name = 'viewmodel';
     this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.torchLightVm, this.fireLightVm);
     this.scene.add(this.rig);
@@ -250,6 +254,8 @@ export class ViewModel implements System {
     ev.on('player:drink', () => { this.use = { kind: this.heldId?.startsWith('water_flask') ? 'drink' : 'eat', t: 0 }; });
     ev.on('player:land', ({ velocity }) => { this.land = Math.min(0.08, velocity * 0.006); });
     ev.on('player:damaged', ({ amount }) => { this.jolt = Math.min(1, amount / 20); });
+    ev.on('player:block', () => { this.jolt = 0.6; });
+    ev.on('ui:hud', ({ visible }) => { this.photo = !visible; });
     ev.on('screen:fade', ({ to, seconds }) => this.fadeScreen(to, seconds));
     ev.on('player:underwater', ({ value }) => {
       if (value && ctx.state.player.torchLit) {
@@ -341,6 +347,8 @@ export class ViewModel implements System {
     this.equipLowering = true;
   }
 
+  private readonly heldModels = new Map<ItemId, THREE.Group>();
+
   private applyItem(item: ItemId | null): void {
     if (this.held) {
       this.held.removeFromParent();
@@ -353,8 +361,13 @@ export class ViewModel implements System {
     this.flameAnchor = null;
     const { state } = this.ctx;
     if (item) {
-      const m = itemModel(item);
-      m.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+      // Reuse each item's model: building a fresh one per swap leaked GPU geometry.
+      let m = this.heldModels.get(item);
+      if (!m) {
+        m = itemModel(item);
+        m.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+        this.heldModels.set(item, m);
+      }
       const def = ITEMS[item];
       if (def.category === 'placeable') {
         m.scale.setScalar(1.25);
@@ -441,6 +454,8 @@ export class ViewModel implements System {
       this.flameCore.visible = false;
       return;
     }
+    // Photo mode hides the arms but keeps equipping and the torch running.
+    this.rig.visible = !this.photo;
     const adt = paused ? 0 : dt;
 
     // Equip transition.
@@ -507,6 +522,14 @@ export class ViewModel implements System {
         if (this.held) this.held.scale.setScalar(this.heldScale);
       }
     }
+    // Block: bring the tool (or fists) up and across the face.
+    this.blockT = lerp(this.blockT, p.blocking ? 1 : 0, 1 - Math.exp(-adt * 14));
+    const bk = this.blockT;
+    pose.px -= 0.13 * bk;
+    pose.py += 0.1 * bk;
+    pose.pz += 0.06 * bk;
+    pose.rx += 0.35 * bk;
+    pose.rz += 0.95 * bk;
     // Sprint & swim poses.
     pose.rx += this.sprintT * 0.3 + this.swimT * 0.2;
     pose.rz += this.sprintT * 0.25;
@@ -533,8 +556,9 @@ export class ViewModel implements System {
     L.visible = leftUp;
     if (leftUp) {
       const lb = fists ? Math.sin(this.bobPhase * 0.5 + 1.2) * 0.01 * this.bobAmp : 0;
-      L.position.set(bL.p.x, bL.p.y + lb, bL.p.z);
-      L.rotation.set(bL.r.x, bL.r.y, bL.r.z);
+      const guard = fists ? this.blockT : 0;
+      L.position.set(bL.p.x + 0.1 * guard, bL.p.y + lb + 0.1 * guard, bL.p.z + 0.05 * guard);
+      L.rotation.set(bL.r.x + 0.35 * guard, bL.r.y, bL.r.z - 0.8 * guard);
     }
     this.twoHand.visible = placeable;
     this.twoHand.position.set(0, -0.2 + pose.py * 0.5, -0.42 + pose.pz * 0.5);
@@ -607,7 +631,8 @@ export class ViewModel implements System {
   private updateTorch(dt: number): void {
     const { state, camera, renderer } = this.ctx;
     const lit = state.player.torchLit && !!this.flameAnchor && this.held?.visible !== false;
-    this.flameCore.visible = lit;
+    this.flameCore.visible = lit && !this.photo;
+    this.flamePool.points.visible = !this.photo;
     this.flamePool.setTime(this.time);
     if (!lit || !this.flameAnchor) {
       this.torchLight.intensity = 0;

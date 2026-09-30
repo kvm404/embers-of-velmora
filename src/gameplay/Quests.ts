@@ -104,6 +104,10 @@ export class Quests implements System {
       if (item === 'stone_axe') { this.hasAxe = true; this.refresh(); }
       if (item === 'torch') this.tip('torch', 'Press F to light or douse your torch. Stalkers keep away from the flame.');
       if (item === 'raft') this.tip('raftCraft', 'Equip the raft and look out over open sea to launch it.');
+      if (item === 'rain_catcher') this.tip('catcherCraft', 'Place the rain catcher in the open. When it rains, drink from it or fill your flask with E.');
+    });
+    ev.on('weather:changed', ({ raining }) => {
+      if (raining && this.ctx.state.started) this.tip('rain', 'Rain! A rain catcher (Tab → crafting) collects fresh water while it pours.');
     });
     ev.on('inventory:changed', () => {
       const inv = this.inv;
@@ -357,6 +361,12 @@ export class Quests implements System {
   collectShard(s: Shard, silent = false): void {
     if (s.collected) return;
     const { events, targets, physics } = this.ctx;
+    // With a full pack the shard would be dropped as loose loot, possibly inside the temple
+    // floor where it can't be reached again. Leave it on its pedestal instead.
+    if (!silent && (this.ctx.get<Inventory>('inventory')?.room('sun_shard') ?? 1) < 1) {
+      events.emit('toast', { text: 'Your pack is full. Make room to carry the Sun Shard.', kind: 'warn' });
+      return;
+    }
     s.collected = true;
     s.group.visible = false;
     (s.group.userData.ring as THREE.Object3D).visible = false;

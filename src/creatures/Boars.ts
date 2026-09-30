@@ -249,7 +249,7 @@ export class Boars extends BeastSpecies<Boar> {
         b.wantSpeed = 7.4;
         p.headPitch = -0.25; // head down, tusks forward
         this.steer(b, false);
-        if (dist < HIT_R && b.attackCd <= 0 && pl.alive) {
+        if (b.attackCd <= 0 && pl.alive && this.canStrike(b, dist, HIT_R)) {
           // Gore!
           const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
           events.emit('player:hurt', { amount: ATTACK_DAMAGE, source: 'boar' });

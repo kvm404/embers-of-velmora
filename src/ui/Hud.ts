@@ -26,6 +26,8 @@ export class Hud implements System {
   readonly name = 'hud';
   private ctx!: GameContext;
   private root!: HTMLElement;
+  /** Photo mode (H). */
+  private hidden = false;
   private gauges = {} as Record<GaugeKey, Gauge>;
   private stamina!: { root: HTMLElement; arc: SVGCircleElement; last: number; hideAt: number };
   private breath!: { root: HTMLElement; arc: SVGCircleElement; last: number };
@@ -231,7 +233,12 @@ export class Hud implements System {
   update(dt: number): void {
     const { state } = this.ctx;
     const m = getModals(this.ctx);
-    const visible = state.started && !m.isOpen('title') && !m.isOpen('death') && !m.isOpen('win');
+    // H toggles a clean view for screenshots (the arms hide too).
+    if (state.started && !m.isOpen() && this.ctx.input.wasPressed('hud')) {
+      this.hidden = !this.hidden;
+      this.ctx.events.emit('ui:hud', { visible: !this.hidden });
+    }
+    const visible = state.started && !this.hidden && !m.isOpen('title') && !m.isOpen('death') && !m.isOpen('win');
     toggle(this.root, 'show', visible);
     this.updateFps(dt);
     if (!visible) return;

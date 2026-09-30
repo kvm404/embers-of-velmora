@@ -139,6 +139,7 @@ export class Sfx implements System {
       if (this.throttle('hurt', 0.3)) return;
       this.fire('sfx', (v) => S.hurt(v, amount ?? 10, source ?? ''), { priority: 3 });
     });
+    listen(ev, 'player:block', () => this.fire('sfx', (v) => S.hitMaterial(v, 'wood', 'block'), { priority: 3, gain: 1.3 }));
     listen(ev, 'player:died', () => this.fire('sfx', (v) => S.died(v), { priority: 3 }));
 
     // ── story & UI feedback ──

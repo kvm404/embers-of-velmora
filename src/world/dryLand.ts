@@ -20,16 +20,19 @@ export function isDryLand(world: WorldQuery, x: number, z: number): boolean {
 /**
  * First dry point around (x, z): tries each radius in turn, starting at `angle`
  * (radians, measured from +x toward +z) and fanning out to either side in 45°
- * steps. Returns null when every candidate is wet.
+ * steps. `clear` can reject spots (e.g. inside a tree). Returns null when every candidate fails.
  */
 export function dryPointNear(
   world: WorldQuery, x: number, z: number, radii: readonly number[], angle: number,
+  clear?: (x: number, y: number, z: number) => boolean,
 ): { x: number; y: number; z: number } | null {
   for (const r of radii) {
     for (let k = 0; k < 8; k++) {
       const a = angle + Math.ceil(k / 2) * (k % 2 ? 1 : -1) * (Math.PI / 4);
       const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
-      if (isDryLand(world, px, pz)) return { x: px, y: world.heightAt(px, pz), z: pz };
+      if (!isDryLand(world, px, pz)) continue;
+      const py = world.heightAt(px, pz);
+      if (!clear || clear(px, py, pz)) return { x: px, y: py, z: pz };
     }
   }
   return null;
