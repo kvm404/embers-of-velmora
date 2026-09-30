@@ -434,7 +434,7 @@ export class Building implements System {
     if (rain <= 0.02 || s.water! >= 1) return;
     const before = s.water!;
     s.water = Math.min(1, before + rain * CATCH_RATE * dt);
-    if (Math.floor(before * 20) !== Math.floor(s.water * 20)) this.syncCatcher(s);
+    if (Math.floor(before * 100) !== Math.floor(s.water * 100)) this.syncCatcher(s);
   }
 
   /** Water surface height and visibility follow the fill level. */

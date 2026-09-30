@@ -178,10 +178,12 @@ export class MapUi implements System {
     const built = (this.ctx.get<Building>('building')?.structures ?? [])
       .filter((s) => s.item !== 'campfire');
     const sig = fires.map((f) => `${f.x.toFixed(0)},${f.z.toFixed(0)}`).join(';')
-      + '|' + built.map((s) => `${s.item}${s.group.position.x.toFixed(0)},${s.group.position.z.toFixed(0)}`).join(';');
+      // Rafts move: key them by identity only and follow them in updateLive().
+      + '|' + built.map((s) => (s.item === 'raft' ? 'raft' : `${s.item}${s.group.position.x.toFixed(0)},${s.group.position.z.toFixed(0)}`)).join(';');
     if (sig === this.fireSig) return;
     this.fireSig = sig;
     this.fireLayer.innerHTML = '';
+    this.raftMarks.length = 0;
     for (const f of fires) {
       const m = el('div', 'tb-map-fire', glyph('flame'));
       m.title = 'Your campfire';
@@ -194,11 +196,15 @@ export class MapUi implements System {
       m.title = name;
       this.place(m, s.group.position.x, s.group.position.z);
       this.fireLayer.appendChild(m);
+      if (s.item === 'raft') this.raftMarks.push({ el: m, pos: s.group.position });
     }
   }
 
+  private readonly raftMarks: Array<{ el: HTMLElement; pos: { x: number; z: number } }> = [];
+
   private updateLive(): void {
     this.renderFires();
+    for (const r of this.raftMarks) this.place(r.el, r.pos.x, r.pos.z);
     const { state } = this.ctx;
     const p = state.player.position;
     this.place(this.player, p.x, p.z);
