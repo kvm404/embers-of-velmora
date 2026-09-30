@@ -33,6 +33,7 @@ export class PlayerController implements System {
   private wasGrounded = true;
   private airTime = 0;
   private coyote = 0;
+  private groundGrace = 0;
   private jumpBuffer = 0;
   private crouchT = 0;
   /** Externally controlled multipliers (Survival sets these). */
@@ -146,8 +147,12 @@ export class PlayerController implements System {
       -cos * axis.y - sin * axis.x,
     ).multiplyScalar(speed);
 
+    // Rapier's grounded flag flickers on rocks, props and bumpy slopes; a frame of "airborne"
+    // used to switch to air friction and let the player glide on after releasing the keys.
     const grounded = this.controller.computedGrounded();
-    const accel = swimming ? 4 : grounded ? 14 : 3;
+    this.groundGrace = grounded ? 0.15 : this.groundGrace - dt;
+    const onGround = grounded || (this.groundGrace > 0 && this.vy <= 0);
+    const accel = swimming ? 4 : onGround ? 14 : 3;
     this.hvel.lerp(this.move, 1 - Math.exp(-accel * dt));
 
     // Vertical.
@@ -186,6 +191,19 @@ export class PlayerController implements System {
     } else {
       this.controller.computeColliderMovement(this.collider, desired, this.ctx.physics.R.QueryFilterFlags.EXCLUDE_SENSORS, interactionGroups(Groups.PLAYER, Groups.TERRAIN | Groups.STATIC | Groups.DYNAMIC | Groups.CREATURE));
       const m = this.controller.computedMovement();
+      // Standing still on a slope: the ground-snapping push (vy = -1) gets redirected along
+      // the surface by the slide solver and creeps the player sideways. Pin horizontal
+      // position when grounded with no input and no shove.
+      const idle = onGround && !swimming && axis.x === 0 && axis.y === 0
+        && this.knock.x * this.knock.x + this.knock.z * this.knock.z < 0.01;
+      if (idle) {
+        this.hvel.multiplyScalar(Math.exp(-dt * 20));
+        if (this.hvel.x * this.hvel.x + this.hvel.z * this.hvel.z < 0.04) {
+          this.hvel.set(0, 0, 0);
+          m.x = 0;
+          m.z = 0;
+        }
+      }
       // Hit a ceiling / landed.
       if (this.vy > 0 && m.y < desired.y * 0.5) this.vy = 0;
       next.x = pos.x + m.x; next.y = pos.y + m.y; next.z = pos.z + m.z;
