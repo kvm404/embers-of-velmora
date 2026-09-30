@@ -357,6 +357,12 @@ export class Quests implements System {
   collectShard(s: Shard, silent = false): void {
     if (s.collected) return;
     const { events, targets, physics } = this.ctx;
+    // With a full pack the shard would be dropped as loose loot, possibly inside the temple
+    // floor where it can't be reached again. Leave it on its pedestal instead.
+    if (!silent && (this.ctx.get<Inventory>('inventory')?.room('sun_shard') ?? 1) < 1) {
+      events.emit('toast', { text: 'Your pack is full. Make room to carry the Sun Shard.', kind: 'warn' });
+      return;
+    }
     s.collected = true;
     s.group.visible = false;
     (s.group.userData.ring as THREE.Object3D).visible = false;
