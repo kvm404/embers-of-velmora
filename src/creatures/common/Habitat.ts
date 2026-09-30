@@ -59,9 +59,17 @@ export class Habitat {
   readonly rand = mulberry32(7331);
   private readonly lagoon: { x: number; y: number; z: number };
   private readonly lagoonR = 25;
+  /** Stream + falls corridor: from upstream of the waterfall lip down to the pool. */
+  private readonly fall: { ax: number; az: number; bx: number; bz: number; r: number } | null;
 
   constructor(readonly world: WorldQuery) {
     this.lagoon = world.landmarks.lagoon ?? { x: 1e9, y: -1e9, z: 1e9 };
+    const top = world.landmarks.waterfallTop;
+    if (top && world.landmarks.lagoon) {
+      const dx = this.lagoon.x - top.x, dz = this.lagoon.z - top.z;
+      const l = Math.hypot(dx, dz) || 1;
+      this.fall = { ax: top.x - (dx / l) * 14, az: top.z - (dz / l) * 14, bx: this.lagoon.x, bz: this.lagoon.z, r: 5 };
+    } else this.fall = null;
     const step = 3;
     const lim = Math.min(world.size - 8, 380);
     const r = mulberry32(99);
@@ -77,6 +85,7 @@ export class Habitat {
   private classify(x: number, z: number): void {
     const w = this.world;
     const h = w.heightAt(x, z);
+    if (this.inWaterfall(x, z)) return;
     if (this.inLagoon(x, z)) {
       if (h < this.lagoon.y - 1.4 && Math.hypot(x - this.lagoon.x, z - this.lagoon.z) < this.lagoonR - 4) this.sites.lagoon.add(x, z);
       return;
@@ -90,6 +99,15 @@ export class Habitat {
       if (h > 5.5 && h < 55) this.sites.jungle.add(x, z);
       if (h > 3 && h < 14) this.sites.edge.add(x, z);
     }
+  }
+
+  /** In the stream above the falls or under the falling water. */
+  inWaterfall(x: number, z: number): boolean {
+    const f = this.fall;
+    if (!f) return false;
+    const ex = f.bx - f.ax, ez = f.bz - f.az;
+    const t = Math.max(0, Math.min(1, ((x - f.ax) * ex + (z - f.az) * ez) / (ex * ex + ez * ez)));
+    return Math.hypot(x - (f.ax + ex * t), z - (f.az + ez * t)) < f.r;
   }
 
   inLagoon(x: number, z: number): boolean {
@@ -109,7 +127,7 @@ export class Habitat {
     const w = this.world;
     const h = w.heightAt(x, z);
     if (h < w.seaLevel + minH) return false;
-    if (this.inLagoon(x, z)) return false;
+    if (this.inLagoon(x, z) || this.inWaterfall(x, z)) return false;
     return w.normalAt(x, z)[1] >= minNy;
   }
 

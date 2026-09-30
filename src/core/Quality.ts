@@ -59,24 +59,67 @@ function detectDefaultLevel(): QualityLevel {
   return 'medium';
 }
 
-let cachedGpu: { name: string; integrated: boolean } | null = null;
+export interface GpuInfo {
+  /** Lowercase raw renderer string; empty when the browser masks it. */
+  name: string;
+  /** Human-readable device name ("NVIDIA GeForce RTX 3060"), or '' when masked. */
+  label: string;
+  integrated: boolean;
+}
+
+let cachedGpu: GpuInfo | null = null;
 
 /**
  * The GPU WebGL will actually use. Queried with the same powerPreference as the
  * game's renderer, because on dual-GPU laptops the answer can differ per context.
  * `name` is lowercase and empty when the browser masks it.
  */
-export function gpuInfo(): { name: string; integrated: boolean } {
+export function gpuInfo(): GpuInfo {
   if (cachedGpu) return cachedGpu;
-  let name = '';
+  let raw = '';
   try {
     const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' });
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
-    if (gl && ext) name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)).toLowerCase();
+    if (gl && ext) raw = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch { /* no WebGL2; the game will report it */ }
-  cachedGpu = { name, integrated: isIntegrated(name) };
+  const name = raw.toLowerCase();
+  cachedGpu = { name, label: gpuLabel(raw), integrated: isIntegrated(name) };
   return cachedGpu;
+}
+
+/**
+ * "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x2503) Direct3D11 vs_5_0 ps_5_0, D3D11)" →
+ * "NVIDIA GeForce RTX 3060"; Mesa's "(radeonsi, rembrandt, LLVM …)" details are dropped too.
+ */
+function gpuLabel(raw: string): string {
+  let s = raw.trim();
+  const angle = /^ANGLE \((.*)\)$/.exec(s);
+  if (angle) {
+    const parts = angle[1].split(', ');
+    s = parts.length >= 2 ? parts.slice(1, -1).join(', ') || parts[1] : parts[0];
+  }
+  // ANGLE on Vulkan: "Vulkan 1.3.2 (Intel(R) UHD Graphics (TGL GT2) (0x9A49))".
+  const vk = /^(?:Vulkan|OpenGL(?: ES)?) [\d.]+ \((.*)\)$/.exec(s);
+  if (vk) s = vk[1];
+  s = s.replace(/\((R|TM)\)/gi, '');
+  s = s.replace(/\s*\((0x[0-9a-f]+|[^()]*(radeonsi|llvm|mesa|drm)[^()]*)\)/gi, '')
+    .replace(/^ANGLE Metal Renderer:\s*/i, '')
+    .replace(/\s+(Direct3D|OpenGL|Vulkan|Metal)(\d|\b).*$/i, '')
+    .replace(/\/PCIe\/SSE2$/i, '')
+    .trim();
+  return s;
+}
+
+/** Where to switch a browser to the dedicated GPU, for this OS. */
+export function dedicatedGpuTip(): string {
+  const ua = navigator.userAgent;
+  if (/Linux/.test(ua) && !/Android/.test(ua)) {
+    return 'Linux: fully quit the browser, then start it with <code>prime-run</code> (NVIDIA) or <code>DRI_PRIME=1</code> (AMD); '
+      + 'Chromium browsers may also need <code>--use-angle=vulkan</code>. Check chrome://gpu to confirm.';
+  }
+  if (/Mac/.test(ua)) return 'macOS: System Settings → Battery → turn off automatic graphics switching.';
+  return 'Windows: Settings → System → Display → Graphics → your browser → High performance.';
 }
 
 function isIntegrated(name: string): boolean {

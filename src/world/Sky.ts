@@ -130,6 +130,7 @@ export class Sky implements System {
       uStarBrightness: { value: 0 },
       uTime: { value: 0 },
       uCloudTime: { value: 0 },
+      uCloudDrift: { value: new THREE.Vector2() },
       uFogColor: { value: this.fog.color },
       uFogSunColor: { value: new THREE.Vector3() },
       uFogSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -276,7 +277,13 @@ export class Sky implements System {
     if (!state.paused) this.advance((dt * t.timeScale) / 60);
     this.skyTime += dt;
     this.uniforms.uTime.value = this.skyTime;
-    this.uniforms.uCloudTime.value += dt * (state.paused ? 0.3 : 1);
+    const cloudDt = dt * (state.paused ? 0.3 : 1);
+    this.uniforms.uCloudTime.value += cloudDt;
+    // Integrate the drift so a change in wind changes the clouds' velocity, not their
+    // position (wind * totalTime made the whole sky lurch whenever the wind veered).
+    const wind = state.weather.wind;
+    (this.uniforms.uCloudDrift.value as THREE.Vector2).x += wind.x * cloudDt;
+    (this.uniforms.uCloudDrift.value as THREE.Vector2).y += wind.y * cloudDt;
 
     this.updateCelestial();
     this.updateLighting(dt);

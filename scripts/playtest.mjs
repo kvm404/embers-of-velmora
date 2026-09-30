@@ -282,6 +282,26 @@ const shards = await S(() => ({ n: window.__t.count('sun_shard'), q: window.__ga
 check('all three Sun Shards collected', shards.n === 3 && shards.q === 3 && shards.id === 'light_beacon', JSON.stringify(shards));
 
 // ── 8. Raft: place on open water, board, paddle, disembark ──────────────────
+// Board with a real E press from the shore: the same press must not also count as "Step ashore".
+const shoreRaft = await S(() => {
+  const ctx = window.__game.ctx;
+  const sp = ctx.world.landmarks.spawn;
+  let wz = sp.z;
+  for (let d = 0; d < 200; d += 0.5) { wz = sp.z + d; if (ctx.world.heightAt(sp.x, wz) < -0.9) break; }
+  const s = ctx.get('building').place('raft', sp.x, ctx.world.waterHeightAt(sp.x, wz), wz, 0);
+  window.__shoreRaft = s;
+  return { x: sp.x, y: ctx.world.waterHeightAt(sp.x, wz), z: wz };
+});
+await S((p) => window.__t.standAndAim(p, 2.3, -Math.PI / 2, 0.1), shoreRaft);
+await wait(500);
+const raftPrompt = await S(() => ({ ...window.__game.ctx.state.interaction }));
+await page.keyboard.press('e');
+await wait(600);
+check('E boards the raft and stays aboard', await S(() => window.__game.ctx.get('building').aboard === window.__shoreRaft), `prompt ${raftPrompt.label} / ${raftPrompt.action}`);
+await page.keyboard.press('e');
+await wait(400);
+check('E again steps ashore', await S(() => !window.__game.ctx.get('building').aboard));
+await S(() => window.__game.ctx.get('building').remove(window.__shoreRaft));
 const raft = await S(async () => {
   const ctx = window.__game.ctx;
   const b = ctx.get('building');

@@ -1,6 +1,6 @@
 import type { GameContext } from './Game';
 import type { System } from './System';
-import { gpuInfo, lowerLevel, saveQuality } from './Quality';
+import { dedicatedGpuTip, gpuInfo, lowerLevel, saveQuality } from './Quality';
 
 const RELOAD_FLAG = 'tidebound.gpuReset';
 const HINT_FLAG = 'tidebound.igpuHint';
@@ -43,8 +43,8 @@ export class GpuGuard implements System {
     } else {
       box.innerHTML = `<div style="font:700 28px var(--font-display, serif);letter-spacing:.1em">The graphics driver reset</div>
         <div>Your progress is saved. Your GPU is struggling even at <b>${ctx.quality.level}</b> quality.</div>
-        <div style="opacity:.75;max-width:40em">If your computer has a dedicated graphics card, set your browser to use it
-        (Windows: Settings → System → Display → Graphics → your browser → High performance), then reload.</div>
+        <div style="opacity:.75;max-width:40em">If your computer has a dedicated graphics card, set your browser to use it, then reload.
+        ${dedicatedGpuTip()}</div>
         <button style="margin-top:8px;padding:10px 22px;font:600 14px var(--font-ui, sans-serif);background:#e8b64c;border:0;border-radius:6px;cursor:pointer">Reload</button>`;
       box.querySelector('button')!.addEventListener('click', () => location.reload());
     }
@@ -52,15 +52,15 @@ export class GpuGuard implements System {
   }
 
   private maybeHint(): void {
-    const { name, integrated } = gpuInfo();
-    if (!integrated || /apple/.test(name)) return;
+    const info = gpuInfo();
+    if (!info.integrated || /apple/.test(info.name)) return;
     try {
       if (localStorage.getItem(HINT_FLAG)) return;
       localStorage.setItem(HINT_FLAG, '1');
     } catch { return; }
     this.ctx.events.emit('toast', {
       kind: 'info',
-      text: 'Running on integrated graphics. If your PC has a dedicated GPU, set your browser to "High performance" in Windows graphics settings for smoother play.',
+      text: `Running on integrated graphics${info.label ? ` (${info.label})` : ''}. If your PC has a dedicated GPU, switch your browser to it for smoother play. See Settings → Graphics.`,
     });
   }
 }

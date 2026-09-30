@@ -170,6 +170,8 @@ export class Stalkers extends BeastSpecies<Stalker> {
   private spawned = 0;
   private spawnTimer = 3;
   private wasNight = false;
+  /** Recent spots where a stalker got wedged; don't spawn near them again. */
+  private readonly badSpots: Array<{ x: number; z: number }> = [];
 
   constructor(env: CreatureEnv) {
     super(env, {
@@ -177,6 +179,7 @@ export class Stalkers extends BeastSpecies<Stalker> {
       capsule: { radius: 0.26, halfHeight: 0.15 },
       hitbox: { x: 0.18, y: 0.28, z: 0.58, offY: 0.62, offZ: 0.08 },
       showDist: 110,
+      maxSlopeDeg: 50,
     });
     const b = buildStalkerBatches(4);
     this.setup({ body: b.body, head: b.head, jaw: b.jaw, upper: b.upper, lower: b.lower, tail: b.tail, tail2: b.tail2, eye: b.eye, glow: b.glow }, (base) =>
@@ -238,6 +241,7 @@ export class Stalkers extends BeastSpecies<Stalker> {
     const sites = env.habitat.sites.edge.size > 0 ? env.habitat.sites.edge : env.habitat.sites.jungle;
     const i = sites.pick(pl.x, pl.z, 35, 70, env.habitat.rand, (x, z) => {
       if (env.habitat.distToNearestCampfire(x, z, fires) < FIRE_R + 6) return false;
+      for (const b of this.badSpots) if (Math.hypot(x - b.x, z - b.z) < 25) return false;
       const dx = x - pl.x, dz = z - pl.z;
       return (dx * env.viewDir.x + dz * env.viewDir.y) / Math.hypot(dx, dz) < 0.3;
     });
@@ -424,6 +428,16 @@ export class Stalkers extends BeastSpecies<Stalker> {
   private othersNotLunging(me: Stalker): boolean {
     for (const s of this.beasts) if (s !== me && s.active && s.state === 'lunge') return false;
     return true;
+  }
+
+  protected onPinned(s: Stalker, dist: number): boolean {
+    const gone = super.onPinned(s, dist);
+    if (gone) {
+      this.badSpots.push({ x: s.homeX, z: s.homeZ });
+      if (this.badSpots.length > 6) this.badSpots.shift();
+    }
+    if (gone && this.isNight() && s.state !== 'leave') this.spawned = Math.max(0, this.spawned - 1); // another will come
+    return gone;
   }
 
   protected onHurt(s: Stalker, _damage: number, _tool: ItemId | null): void {

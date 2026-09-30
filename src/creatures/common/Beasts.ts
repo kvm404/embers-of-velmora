@@ -33,6 +33,10 @@ export interface Beast {
   stuck: number;
   detour: number;
   detourSign: number;
+  /** Long-term progress check: where the animal was when `pinned` started counting. */
+  anchorX: number;
+  anchorZ: number;
+  pinned: number;
   attackCd: number;
   homeX: number;
   homeZ: number;
@@ -48,6 +52,8 @@ export interface BeastConfig {
   capsule: { radius: number; halfHeight: number };
   hitbox: { x: number; y: number; z: number; offY: number; offZ: number };
   showDist: number;
+  /** Steepest slope the animal can climb (degrees, default 38). */
+  maxSlopeDeg?: number;
 }
 
 const tmpDir = new THREE.Vector2();
@@ -65,12 +71,15 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
   protected batches!: QuadBatches;
   private controller: RAPIER.KinematicCharacterController;
   protected frame = 0;
+  /** Walkable-ground normal threshold matching the climb limit (with a little margin). */
+  private readonly minNy: number;
   /** Flat list of the batches, so the per-frame commit doesn't allocate. */
   private batchList: PartBatch[] = [];
 
   constructor(protected readonly env: CreatureEnv, protected readonly cfg: BeastConfig) {
     this.kind = cfg.kind;
-    this.controller = Mover.createController(env.ctx.physics);
+    this.controller = Mover.createController(env.ctx.physics, cfg.maxSlopeDeg);
+    this.minNy = Math.cos((((cfg.maxSlopeDeg ?? 38) - 1) * Math.PI) / 180);
   }
 
   /** Call from the subclass constructor once batches exist. */
@@ -94,7 +103,7 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
       id, active: false, state: 'idle', timer: 0, hp: c.maxHp, pose: new QuadPose(this.batches), mover,
       target: undefined as unknown as Target, targetPos,
       wantYaw: 0, wantSpeed: 0, turnRate: 3, accel: 6, speed: 0, aiAccum: 0, puppet: null,
-      lastX: 0, lastZ: 0, stuck: 0, detour: 0, detourSign: 1, attackCd: 0, homeX: 0, homeZ: 0, alerted: false,
+      lastX: 0, lastZ: 0, stuck: 0, detour: 0, detourSign: 1, anchorX: 0, anchorZ: 0, pinned: 0, attackCd: 0, homeX: 0, homeZ: 0, alerted: false,
     };
     b.target = {
       kind: c.kind, label: c.label, material: 'flesh', position: targetPos, reach: 3.3,
@@ -125,6 +134,24 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
   /** Called every frame to find new spawns / remove far ones. */
   protected abstract populate(dt: number): void;
   protected onSpawn(_b: B): void {}
+  /**
+   * The animal has wanted to move for several seconds without getting anywhere
+   * (wedged against a cliff, rock or shoreline, flip-flopping between detours).
+   * Default: vanish if the player can't see it, otherwise take a long detour.
+   * Returns true when it was despawned.
+   */
+  protected onPinned(b: B, dist: number): boolean {
+    const pl = this.env.ctx.state.player.feet;
+    const dx = b.pose.x - pl.x, dz = b.pose.z - pl.z;
+    const inView = (dx * this.env.viewDir.x + dz * this.env.viewDir.y) / Math.max(dist, 0.01) > 0.3;
+    if (!inView || dist > 45) {
+      this.despawn(b);
+      return true;
+    }
+    b.detour = 2.5;
+    b.detourSign = Math.random() < 0.5 ? 1 : -1;
+    return false;
+  }
 
   // ── lifecycle ───────────────────────────────────────────────────────────
   active(): number {
@@ -153,6 +180,7 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
     b.alerted = false;
     b.homeX = x; b.homeZ = z;
     b.lastX = x; b.lastZ = z;
+    b.anchorX = x; b.anchorZ = z; b.pinned = 0;
     const p = b.pose;
     p.x = x; p.z = z; p.groundY = y; p.bodyY = 0; p.yaw = yaw;
     p.speed = 0; p.dead = -1; p.sink = 0; p.flash = 0; p.flinch = 0; p.graze = 0; p.crouch = 0; p.jaw = 0; p.snort = 0;
@@ -217,7 +245,7 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
   /** Is the ground `ahead` metres along `yaw` fine to walk on? */
   protected groundOk(b: B, yaw: number, ahead: number, jungleOnly: boolean): boolean {
     const x = b.pose.x + Math.sin(yaw) * ahead, z = b.pose.z + Math.cos(yaw) * ahead;
-    if (!this.env.habitat.walkable(x, z, 0.8, 1.0)) return false;
+    if (!this.env.habitat.walkable(x, z, this.minNy, 1.0)) return false;
     if (jungleOnly) {
       const s = this.env.ctx.world.surfaceAt(x, z);
       if (s !== 'grass' && s !== 'dirt') return false;
@@ -274,6 +302,16 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
           if (b.speed > 0.8 && moved < b.speed * adt * 0.3) b.stuck += adt; else b.stuck = Math.max(0, b.stuck - adt);
           if (b.stuck > 0.5 && b.detour <= 0) { b.detour = 0.9; b.detourSign = Math.random() < 0.5 ? 1 : -1; b.stuck = 0; }
           b.detour = Math.max(0, b.detour - adt);
+          // Detours only help locally; if it has been trying to move for 6 s and is still
+          // within 2.5 m of where it started, it's wedged (reads as a frozen "statue").
+          if (Math.hypot(p.x - b.anchorX, p.z - b.anchorZ) > 2.5) { b.anchorX = p.x; b.anchorZ = p.z; b.pinned = 0; }
+          else if (b.wantSpeed > 1 && !b.puppet) b.pinned += adt;
+          else b.pinned = Math.max(0, b.pinned - adt);
+          if (b.pinned > 6) {
+            b.pinned = 0;
+            b.anchorX = p.x; b.anchorZ = p.z;
+            if (this.onPinned(b, dist)) continue;
+          }
           if (b.puppet) this.puppetThink(b); else this.think(b, adt, dist);
         }
         // Integrate heading and speed (movement happens in fixedUpdate).
