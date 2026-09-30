@@ -29,6 +29,7 @@ uniform float uCloudCover;
 uniform float uOvercast;
 uniform vec2 uWind;
 uniform float uCloudTime;
+uniform vec2 uCloudDrift; // accumulated wind displacement (integrated on the CPU)
 uniform vec3 uCloudLightDir;
 uniform vec3 uCloudLightColor;
 uniform vec3 uCirrusLightColor;
@@ -47,7 +48,7 @@ float remapc(float v, float a, float b) { return clamp((v - a) / max(b - a, 1e-4
 
 // p in km on the cloud layer. tCloud: R Perlin-Worley shape, G Worley detail, B coverage map, A cirrus fBm.
 float cumulusDensity(vec2 p) {
-  vec2 w = uWind * uCloudTime * 0.012;
+  vec2 w = uCloudDrift * 0.007;
   vec2 q = (p + w) / 9.0;
   float cov = clamp(uCloudCover + (texture2D(tCloud, q * 0.21 + 0.31).b - 0.5) * 0.55, 0.0, 1.0);
   float shape = texture2D(tCloud, q).r;
@@ -59,7 +60,7 @@ float cumulusDensity(vec2 p) {
 }
 
 float cirrusDensity(vec2 p) {
-  vec2 w = uWind * uCloudTime * 0.02;
+  vec2 w = uCloudDrift * 0.012;
   vec2 dirW = normalize(uWind + vec2(1e-4));
   mat2 toWind = mat2(dirW.x, -dirW.y, dirW.y, dirW.x);
   vec2 q = toWind * ((p + w) / 32.0);
