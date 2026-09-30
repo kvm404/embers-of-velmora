@@ -30,6 +30,7 @@ export class Modals {
   private layers = new Map<string, Layer>();
   private stack: Layer[] = [];
   private ignoreEscUntil = 0;
+  private ignoreUnlockUntil = 0;
   private veil: HTMLButtonElement;
   /** Callback that opens the pause menu (installed by Menus). */
   onPauseRequest: (() => void) | null = null;
@@ -142,7 +143,12 @@ export class Modals {
         if (top.escClosable === false) return;
         if (top.back?.()) return;
         if (top.id === 'title') return;
-        this.close(top.id);
+        // Browsers refuse (or grant then revoke) pointer lock requested from an Esc press,
+        // which used to read as "lock lost" and open the pause menu. Close without relocking;
+        // the next click on the veil recaptures the mouse.
+        this.ignoreUnlockUntil = performance.now() + 600;
+        this.close(top.id, false);
+        if (this.stack.length === 0 && state.started && state.player.alive) this.veil.classList.add('show');
       } else if (state.started && state.player.alive) {
         this.onPauseRequest?.();
       }
@@ -169,6 +175,10 @@ export class Modals {
     }
     // Pointer lock lost during play (Esc, alt-tab): pause.
     if (state.started && !this.isOpen() && state.player.alive) {
+      if (performance.now() < this.ignoreUnlockUntil) {
+        this.veil.classList.add('show');
+        return;
+      }
       // Chrome may also deliver the Esc keydown that broke the lock; don't let it close the pause menu.
       this.ignoreEscUntil = performance.now() + 250;
       this.onPauseRequest?.();
