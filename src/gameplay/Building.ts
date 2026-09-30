@@ -61,6 +61,7 @@ export class Building implements System {
   private shapes!: Record<Placeable, RAPIER.Cuboid>;
   private lights: THREE.PointLight[] = [];
   private readonly nearFires: Array<Structure | null> = new Array(CAMPFIRE_LIGHTS).fill(null);
+  private boardedFrame = false;
   /** The raft the player is standing on, if any. */
   aboard: Structure | null = null;
   private jumpConfirm = 0;
@@ -384,6 +385,9 @@ export class Building implements System {
     const pc = this.pc;
     if (!pc || !state.player.alive || this.aboard) return;
     this.aboard = s;
+    // The E press that boarded is still "pressed" when driveRaft runs this frame; don't
+    // let it count as "Step ashore" too.
+    this.boardedFrame = true;
     pc.frozen = true;
     state.player.inWater = false;
     state.player.underwater = false;
@@ -473,7 +477,9 @@ export class Building implements System {
     it.hint = 'WASD to paddle';
     it.health = null;
     this.jumpConfirm = Math.max(0, this.jumpConfirm - dt);
-    if (!state.paused && input.enabled && input.wasPressed('interact')) {
+    const fresh = this.boardedFrame;
+    this.boardedFrame = false;
+    if (!fresh && !state.paused && input.enabled && input.wasPressed('interact')) {
       if (landing) this.leaveRaft(landing);
       else if (this.jumpConfirm > 0) this.leaveRaft({ x: pos.x + Math.cos(s.yaw) * 1.8, y: pos.y - 1.4, z: pos.z - Math.sin(s.yaw) * 1.8 });
       else {
