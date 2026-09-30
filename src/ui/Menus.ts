@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import type { Action } from '../core/Input';
-import { QUALITY_PRESETS, saveQuality, type QualityLevel } from '../core/Quality';
+import { QUALITY_PRESETS, dedicatedGpuTip, gpuInfo, saveQuality, type QualityLevel } from '../core/Quality';
 import { el, esc, keyLabel, toggle } from './dom';
 import { glyph, sunOrnament } from './icons';
 import { getModals, type Modals } from './Modals';
@@ -428,9 +428,16 @@ export class Menus implements System {
   private buildSettings(): void {
     const b = this.settingsBody;
     const q = this.ctx.quality.level;
+    const gpu = gpuInfo();
+    const kind = !gpu.label ? '' : gpu.integrated ? 'Integrated' : 'Dedicated';
     b.innerHTML = `
       <section>
         <h4>Graphics</h4>
+        <div class="tb-field tb-gpu">
+          <label>Graphics card in use</label>
+          <div class="tb-gpu-name">${gpu.label ? esc(gpu.label) : 'Hidden by your browser'}${kind ? ` <span class="tb-gpu-kind ${gpu.integrated ? 'igpu' : 'dgpu'}">${kind}</span>` : ''}</div>
+          ${gpu.integrated && !/apple/.test(gpu.name) ? `<p class="tb-gpu-tip">Have a dedicated GPU? ${dedicatedGpuTip()}</p>` : ''}
+        </div>
         <div class="tb-field">
           <label>Quality preset</label>
           <div class="tb-seg" role="radiogroup" aria-label="Graphics quality">

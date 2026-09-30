@@ -647,3 +647,29 @@
 @media (prefers-reduced-motion: reduce) {
   .tb-screen *, .tb-intro * { animation-duration: 0.01s !important; animation-delay: 0s !important; }
 }
+
+.tb-gpu-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--s) * 8);
+  color: var(--parchment);
+  font: 600 calc(var(--s) * 14) / 1.3 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.tb-gpu-kind {
+  padding: calc(var(--s) * 2) calc(var(--s) * 8);
+  border-radius: calc(var(--s) * 10);
+  font-size: calc(var(--s) * 11);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.tb-gpu-kind.dgpu { color: #8fd694; }
+.tb-gpu-kind.igpu { color: var(--gold-hi); }
+.tb-gpu-tip {
+  margin: calc(var(--s) * 8) 0 0;
+  font: 400 calc(var(--s) * 12) / 1.45 var(--font-ui);
+  opacity: 0.75;
+}
+.tb-gpu-tip code { font-size: 0.95em; color: var(--gold-hi); }
