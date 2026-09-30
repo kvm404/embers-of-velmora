@@ -18,6 +18,14 @@ interface MatOpts {
   transparent?: boolean; opacity?: number; side?: THREE.Side; flat?: boolean; vc?: boolean;
 }
 
+/**
+ * Free the GPU buffers of a removed model. Materials come from the shared cache and
+ * stay alive; a geometry that is still in use elsewhere just gets re-uploaded.
+ */
+export function disposeModel(root: THREE.Object3D): void {
+  root.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
+}
+
 export function mat(color: number, o: MatOpts = {}): THREE.MeshStandardMaterial {
   const key = `${color}|${JSON.stringify(o)}`;
   let m = cache.get(key) as THREE.MeshStandardMaterial | undefined;
