@@ -6,12 +6,22 @@ const LEGACY_KEYS = ['save.v1', 'quality', 'settings', 'igpuHint'];
  * rename. Runs once at boot, before anything reads storage. Never overwrites an existing new key.
  */
 export function migrateLegacyStorage(): void {
-  try {
-    for (const k of LEGACY_KEYS) {
-      const old = localStorage.getItem(`tidebound.${k}`);
-      if (old === null) continue;
-      if (localStorage.getItem(`velmora.${k}`) === null) localStorage.setItem(`velmora.${k}`, old);
-      localStorage.removeItem(`tidebound.${k}`);
+  for (const k of LEGACY_KEYS) {
+    try { moveKey(`tidebound.${k}`, `velmora.${k}`); } catch { /* storage unavailable: leave it */ }
+  }
+}
+
+function moveKey(from: string, to: string): void {
+  const old = localStorage.getItem(from);
+  if (old === null) return;
+  if (localStorage.getItem(to) === null) {
+    try {
+      localStorage.setItem(to, old);
+    } catch {
+      // Storage full: free the old copy first, then write it under the new name (or put it back).
+      localStorage.removeItem(from);
+      try { localStorage.setItem(to, old); } catch { localStorage.setItem(from, old); return; }
     }
-  } catch { /* storage unavailable: nothing to migrate */ }
+  }
+  localStorage.removeItem(from);
 }
