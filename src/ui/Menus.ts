@@ -5,6 +5,7 @@ import type { System } from '../core/System';
 import type { Action } from '../core/Input';
 import { QUALITY_PRESETS, dedicatedGpuTip, gpuInfo, saveQuality, type QualityLevel } from '../core/Quality';
 import { el, esc, keyLabel, toggle } from './dom';
+import { readSave } from '../core/legacyStorage';
 import { glyph, sunOrnament } from './icons';
 import { getModals, type Modals } from './Modals';
 import { commitSettings, loadSettings } from './settings';
@@ -29,7 +30,7 @@ const SAVE_KEY = 'velmora.save.v1';
 /** Day recorded in the save file, read defensively (format owned by gameplay/Save). */
 function readSavedDay(): number | undefined {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = readSave(SAVE_KEY);
     const day = raw ? (JSON.parse(raw) as { data?: { save?: { time?: { day?: unknown } } } })?.data?.save?.time?.day : undefined;
     return typeof day === 'number' && Number.isFinite(day) ? Math.max(1, Math.floor(day)) : undefined;
   } catch {
