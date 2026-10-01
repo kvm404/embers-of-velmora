@@ -2,7 +2,7 @@ import type { Game, GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import type { PlayerController } from '../player/PlayerController';
 
-export const SAVE_KEY = 'tidebound.save.v1';
+export const SAVE_KEY = 'velmora.save.v1';
 const AUTOSAVE_SECONDS = 60;
 
 interface SaveFile {

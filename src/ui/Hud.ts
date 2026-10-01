@@ -92,7 +92,7 @@ export class Hud implements System {
     ev.on('player:oxygen', ({ low }) => toggle(this.breath.root, 'crit', low));
     ev.on('shard:collected', ({ total }) => this.moment('shard', 'Sun Shard recovered', `${Math.min(total, 3)} of 3`, total));
     ev.on('beacon:lit', () => this.moment('beacon', 'The Beacon burns', 'Its light climbs into the sky'));
-    ev.on('rescue:ship', () => this.moment('ship', 'A sail on the horizon', 'A ship is turning toward Kaelu'));
+    ev.on('rescue:ship', () => this.moment('ship', 'A sail on the horizon', 'A ship is turning toward Velmora'));
     ev.on('ui:modal', ({ open }) => toggle(this.root, 'modal', open));
     ev.on('player:respawn', () => this.fxDamage.getAnimations().forEach((a) => a.cancel()));
     window.addEventListener('resize', () => this.measure());

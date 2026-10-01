@@ -63,7 +63,7 @@ const wait = (ms) => page.waitForTimeout(ms);
 await page.addInitScript(() => {
   if (sessionStorage.getItem('uishots.seeded')) return;
   sessionStorage.setItem('uishots.seeded', '1');
-  localStorage.setItem('tidebound.save.v1', JSON.stringify({
+  localStorage.setItem('velmora.save.v1', JSON.stringify({
     version: 1, savedAt: Date.now() - 2 * 3600e3, data: { save: { time: { hours: 16, day: 3 } } },
   }));
 });

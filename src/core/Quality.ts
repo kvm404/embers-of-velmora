@@ -36,7 +36,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualitySettings> = {
   },
 };
 
-const KEY = 'tidebound.quality';
+const KEY = 'velmora.quality';
 
 export function loadQuality(): QualitySettings {
   try {

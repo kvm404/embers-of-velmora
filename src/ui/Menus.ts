@@ -24,7 +24,7 @@ interface SaveApi extends System {
   savedDay?(): number | undefined;
 }
 
-const SAVE_KEY = 'tidebound.save.v1';
+const SAVE_KEY = 'velmora.save.v1';
 
 /** Day recorded in the save file, read defensively (format owned by gameplay/Save). */
 function readSavedDay(): number | undefined {
@@ -181,7 +181,7 @@ export class Menus implements System {
       <div class="tb-title-col">
         <div class="tb-logo">
           ${sunOrnament('tb-ornament tb-logo-sun')}
-          <h1 class="tb-logo-word" aria-label="Tidebound"><span>TIDEBOUND</span></h1>
+          <h1 class="tb-logo-word" aria-label="Embers of Velmora"><small>Embers of</small><span>VELMORA</span></h1>
           <div class="tb-rule"><i></i>${glyph('diamond')}<i></i></div>
           <p class="tb-tagline">The sea took everything.<br>The island will decide what's left.</p>
         </div>
@@ -193,7 +193,7 @@ export class Menus implements System {
         </nav>
       </div>
       <div class="tb-foot">
-        <span class="tb-foot-left">Isle of Kaelu · v0.1</span>
+        <span class="tb-foot-left">Isle of Velmora · v0.1</span>
         <span class="tb-hints"><kbd>↑</kbd><kbd>↓</kbd> Select <kbd>Enter</kbd> Confirm <kbd>Esc</kbd> Back</span>
       </div>
       <div class="tb-confirm" role="dialog" aria-label="Start a new game">
@@ -634,8 +634,8 @@ export class Menus implements System {
         <p class="tb-win-lede"></p>
         <dl class="tb-stats"></dl>
         <div class="tb-credits">
-          <p>Tidebound</p>
-          <p><span>World</span>Kaelu's sky, sea and stone</p>
+          <p>Embers of Velmora</p>
+          <p><span>World</span>Velmora's sky, sea and stone</p>
           <p><span>Built with</span>Three.js · Rapier · postprocessing</p>
           <p><span>Thanks</span>for playing</p>
         </div>
@@ -731,7 +731,7 @@ export class Menus implements System {
 
   private continuePoll = 0;
 
-  /** Runs after CameraRig: cinematic orbit around Kaelu on the title and win screens. */
+  /** Runs after CameraRig: cinematic orbit around Velmora on the title and win screens. */
   lateUpdate(): void {
     const onTitle = this.modals.isOpen('title');
     const onWin = this.modals.isOpen('win');

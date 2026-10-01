@@ -17,7 +17,7 @@
   --font-display: 'Cinzel', Georgia, serif;
   --font-ui: 'Inter', system-ui, sans-serif;
 
-  /* Tidebound UI tokens */
+  /* UI tokens */
   --parchment: #f2e6c9;
   --parchment-deep: #e3cfa0;
   --ink-dark: #2a1d10;
@@ -114,6 +114,15 @@ html, body {
   color: transparent;
   filter: drop-shadow(0 2px 0 rgba(40, 20, 0, 0.5)) drop-shadow(0 0 26px rgba(232, 150, 60, 0.3));
   animation: boot-rise 1.4s 0.12s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.boot-title small {
+  display: block;
+  margin-bottom: 0.18em;
+  font-size: 0.3em;
+  letter-spacing: 0.55em;
+  padding-left: 0.55em;
+  text-align: center;
+  text-transform: uppercase;
 }
 
 .boot-bar {

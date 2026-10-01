@@ -10,7 +10,7 @@ import { bell } from './sounds';
  * Structure: the music alternates *phrases* (4–8 bars of chords, melody and
  * percussion, all generated when the phrase begins) with *rests* (1–6 bars of
  * near silence), so it breathes. Harmony walks a per-mood Markov chain, the
- * melody develops a fresh 2-bar motif each phrase (or quotes the Tidebound
+ * melody develops a fresh 2-bar motif each phrase (or quotes the Embers of Velmora
  * leitmotif), and nothing repeats verbatim. The danger layer is generated per
  * 16th step in real time so it can fade in and out at any moment.
  */
@@ -47,7 +47,7 @@ function weighted<T>(opts: ReadonlyArray<readonly [T, number]>): T {
   return opts[0][0];
 }
 
-/** The Tidebound leitmotif: [scale degree (0 = D4), length in 8ths]. 4 bars. */
+/** The main-theme leitmotif: [scale degree (0 = D4), length in 8ths]. 4 bars. */
 const THEME: ReadonlyArray<readonly [number, number]> = [
   [4, 2], [7, 1], [8, 1], [9, 3], [8, 1],
   [7, 2], [6, 2], [4, 4],

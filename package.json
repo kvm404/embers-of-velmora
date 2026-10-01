@@ -1,8 +1,8 @@
 {
-  "name": "tidebound",
+  "name": "embers-of-velmora",
   "private": true,
   "version": "0.1.0",
-  "description": "Tidebound — a first-person survival adventure on the volcanic island of Kaelu, playable in the browser.",
+  "description": "Embers of Velmora — a first-person survival adventure on the volcanic island of Velmora, playable in the browser.",
   "type": "module",
   "scripts": {
     "dev": "vite",

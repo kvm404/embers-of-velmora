@@ -315,7 +315,7 @@ export class TerrainMaterial {
     };
     const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.6 });
     mat.name = 'terrain';
-    mat.customProgramCacheKey = () => 'tidebound-terrain-v2';
+    mat.customProgramCacheKey = () => 'velmora-terrain-v2';
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader

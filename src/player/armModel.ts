@@ -279,7 +279,7 @@ export function skinMaterial(color: THREE.ColorRepresentation): THREE.MeshPhysic
     specularIntensity: 0.45,
   });
   m.name = 'skin';
-  m.customProgramCacheKey = () => 'tidebound-skin-v1';
+  m.customProgramCacheKey = () => 'velmora-skin-v1';
   m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSkinPos;')

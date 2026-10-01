@@ -172,6 +172,14 @@
   margin-right: -0.14em;
   filter: drop-shadow(0 2px 0 rgba(40, 20, 0, 0.55)) drop-shadow(0 0 28px rgba(232, 150, 60, 0.3));
 }
+.tb-logo-word small {
+  display: block;
+  margin: 0 0 calc(var(--s) * 10) calc(var(--s) * 4);
+  font: 600 calc(var(--s) * 26) / 1 var(--font-display);
+  letter-spacing: 0.55em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
 .tb-logo-word span {
   background: linear-gradient(180deg, #fff6da 8%, #f2d38a 42%, #d9a441 62%, #9c6b22 100%);
   -webkit-background-clip: text;
