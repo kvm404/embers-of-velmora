@@ -1,6 +1,6 @@
 import type { GameContext, Settings } from '../core/Game';
 
-const KEY = 'tidebound.settings';
+const KEY = 'velmora.settings';
 const BASE_SENSITIVITY = 0.0022;
 
 /** Merge persisted settings into state.settings (called once at boot). */

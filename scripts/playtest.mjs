@@ -59,7 +59,7 @@ const wait = (ms) => page.waitForTimeout(ms);
 const shot = async (name) => page.screenshot({ path: path.join(outDir, `${name}.png`) });
 
 await page.goto(`${url}/?dev`, { waitUntil: 'domcontentloaded' });
-await page.evaluate(() => { try { localStorage.removeItem('tidebound.save.v1'); } catch { /* */ } });
+await page.evaluate(() => { try { localStorage.removeItem('velmora.save.v1'); } catch { /* */ } });
 await page.waitForFunction(() => window.__game && window.__game.ctx.world, null, { timeout: 120000 });
 await page.waitForFunction(() => !document.querySelector('.boot-loader'), null, { timeout: 120000 }).catch(() => {});
 
@@ -426,7 +426,7 @@ const saved = await S(() => {
   const ok = save.saveNow();
   return { ok, has: save.hasSave(), inv: JSON.stringify(ctx.state.inventory.slots) };
 });
-check('saveNow writes tidebound.save.v1', saved.ok && saved.has);
+check('saveNow writes velmora.save.v1', saved.ok && saved.has);
 await S(() => window.__game.ctx.get('save').newGame());
 const fresh = await S(() => ({ q: window.__game.ctx.state.quest.id, fires: window.__game.ctx.state.campfires.length, items: window.__game.ctx.state.inventory.slots.filter(Boolean).length, has: window.__game.ctx.get('save').hasSave() }));
 check('newGame resets quests, structures and inventory', fresh.q === 'washed_ashore' && fresh.fires === 0 && fresh.items === 0 && !fresh.has, JSON.stringify(fresh));
@@ -489,12 +489,12 @@ const clean = await S(() => {
   for (let i = 0; i < 20 && tree.hp > 0; i++) tree.target.hit(0, 'stone_axe', tree.target.position);
   const felled = tree.hp <= 0;
   // A save without the vegetation slice must not keep the tree felled in memory.
-  const raw = JSON.parse(localStorage.getItem('tidebound.save.v1'));
+  const raw = JSON.parse(localStorage.getItem('velmora.save.v1'));
   delete raw.data.vegetation;
-  window.__goodSave = localStorage.getItem('tidebound.save.v1');
-  localStorage.setItem('tidebound.save.v1', JSON.stringify(raw));
+  window.__goodSave = localStorage.getItem('velmora.save.v1');
+  localStorage.setItem('velmora.save.v1', JSON.stringify(raw));
   const ok = ctx.get('save').continueGame();
-  localStorage.setItem('tidebound.save.v1', window.__goodSave);
+  localStorage.setItem('velmora.save.v1', window.__goodSave);
   return { felled, ok, back: tree.hp > 0 && !!tree.collider };
 });
 check('continueGame resets state that the save does not cover', clean.felled && clean.ok && clean.back, JSON.stringify(clean));
@@ -525,7 +525,7 @@ const corrupt = await S(async () => {
   const save = ctx.get('save');
   const good = JSON.parse(window.__goodSave);
   good.data.survival.oxygen = 42;
-  localStorage.setItem('tidebound.save.v1', JSON.stringify(good));
+  localStorage.setItem('velmora.save.v1', JSON.stringify(good));
   save.continueGame();
   const oxygen = ctx.state.survival.oxygen;
   const bad = {
@@ -546,7 +546,7 @@ const corrupt = await S(async () => {
       quests: { stage: 'x', tablets: 3, shards: 'temple' },
     },
   };
-  localStorage.setItem('tidebound.save.v1', JSON.stringify(bad));
+  localStorage.setItem('velmora.save.v1', JSON.stringify(bad));
   const ok = save.continueGame();
   await new Promise((r) => setTimeout(r, 600));
   const s = ctx.state;
@@ -555,7 +555,7 @@ const corrupt = await S(async () => {
   const slots = s.inventory.slots.filter(Boolean).map((x) => `${x.item}:${x.count}`);
   const res = { ok, oxygen, finite: nums.every(Number.isFinite), slots: slots.join(), selected: s.inventory.selected,
     fires: s.campfires.length, respawn: ctx.get('survival').getRespawnPoint(), pos: s.player.position.toArray().map((v) => +v.toFixed(2)) };
-  localStorage.setItem('tidebound.save.v1', window.__goodSave);
+  localStorage.setItem('velmora.save.v1', window.__goodSave);
   save.continueGame();
   return res;
 });

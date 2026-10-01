@@ -17,7 +17,7 @@ const smooth = (a: number, b: number, x: number) => {
 const LANDMARKS: Record<string, { name: string; radius: number; note: string; left?: boolean }> = {
   spawn: { name: 'Landing Beach', radius: 60, note: 'Where the sea left you.' },
   shipwreck: { name: 'The Wreck', radius: 60, note: 'What is left of the ship.', left: true },
-  volcano: { name: 'Mount Kaelu', radius: 150, note: 'The ancient beacon waits on its rim.' },
+  volcano: { name: 'Mount Velmora', radius: 150, note: 'The ancient beacon waits on its rim.' },
   lagoon: { name: 'Waterfall Lagoon', radius: 60, note: 'Fresh water below the cliffs.' },
   ruins: { name: 'The Old Stones', radius: 60, note: 'Carvings from before.' },
   temple: { name: 'Jungle Temple', radius: 60, note: 'Something glints inside.' },
@@ -35,7 +35,7 @@ function poiInfo(id: string): { name: string; icon: string } {
   if (id === 'crate') return { name: 'Supply Crate', icon: 'crate' };
   if (id.startsWith('tablet_')) return { name: 'Carved Tablet', icon: 'scroll' };
   if (id.startsWith('shard_')) return { name: 'Sun Shard', icon: 'shard' };
-  if (id === 'beaconSocket') return { name: 'Beacon of Kaelu', icon: 'flame' };
+  if (id === 'beaconSocket') return { name: 'Beacon of Velmora', icon: 'flame' };
   return { name: id, icon: 'diamond' };
 }
 
@@ -69,7 +69,7 @@ export class MapUi implements System {
       </div>
       <aside class="tb-map-side">
         <div class="tb-eyebrow">Chart of</div>
-        <h2>Kaelu</h2>
+        <h2>Velmora</h2>
         <div class="tb-rule"><i></i>${glyph('diamond')}<i></i></div>
         <div class="tb-map-count"></div>
         <ul class="tb-map-legend"></ul>

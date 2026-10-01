@@ -53,7 +53,7 @@ const browser = await chromium.launch({
   args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
 });
 const page = await browser.newPage({ viewport: { width, height } });
-if (quality) await page.addInitScript((q) => localStorage.setItem('tidebound.quality', q), quality);
+if (quality) await page.addInitScript((q) => localStorage.setItem('velmora.quality', q), quality);
 const errors = [];
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}\n${e.stack ?? ''}`));
 page.on('console', (m) => {

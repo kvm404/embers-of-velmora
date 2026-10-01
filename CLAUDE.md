@@ -1,4 +1,4 @@
-# Tidebound: working agreement
+# Embers of Velmora: working agreement
 
 Browser 3D survival game. Vite + TypeScript + Three.js (WebGL2) + Rapier3D + pmndrs postprocessing.
 Read `docs/DESIGN.md` for the game design and architecture.

@@ -1,8 +1,10 @@
 import './ui/base.css';
 import { Game } from './core/Game';
 import { registerSystems } from './systems';
+import { migrateLegacyStorage } from './core/legacyStorage';
 
 async function boot(): Promise<void> {
+  migrateLegacyStorage();
   const app = document.getElementById('app')!;
   const ui = document.getElementById('ui')!;
 
@@ -11,7 +13,7 @@ async function boot(): Promise<void> {
   loader.innerHTML = `
     <div class="boot-glow"></div>
     <img class="boot-emblem" src="${import.meta.env.BASE_URL}emblem.png" alt="" width="384" height="384">
-    <div class="boot-title">TIDEBOUND</div>
+    <div class="boot-title"><small>Embers of</small>VELMORA</div>
     <div class="boot-bar"><div class="boot-fill"></div></div>
     <div class="boot-label">Charting the island…</div>
     <div class="boot-tip"></div>`;

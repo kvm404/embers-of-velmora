@@ -29,11 +29,11 @@ type TabletId = 'shipwreck' | 'ruins' | 'temple';
 export const LORE: Record<TabletId, { title: string; text: string }> = {
   shipwreck: {
     title: 'The Reef Stone',
-    text: 'Carved where the reef bares its teeth, in the old Kaelu hand: "Sailor, the island keeps what the sea gives it. Wake the fire on the mountain, and it may yet let you go."',
+    text: 'Carved where the reef bares its teeth, in the old Velmoran hand: "Sailor, the island keeps what the sea gives it. Wake the fire on the mountain, and it may yet let you go."',
   },
   ruins: {
     title: 'The Old Stones',
-    text: 'We were the Kaelu, keepers of the Sun Beacon. When the great wave came we broke the sun-stone in three and hid the shards where the island could guard them: in the temple of roots, behind the falling water, and on the rock where the sea-light stands. Whoever brings them home to the mountain wakes the Beacon, and the Beacon calls the ships.',
+    text: 'We were the Velmorans, keepers of the Sun Beacon. When the great wave came we broke the sun-stone in three and hid the shards where the island could guard them: in the temple of roots, behind the falling water, and on the rock where the sea-light stands. Whoever brings them home to the mountain wakes the Beacon, and the Beacon calls the ships.',
   },
   temple: {
     title: 'Temple of Roots',
@@ -119,7 +119,7 @@ export class Quests implements System {
     });
     ev.on('game:start', () => {
       if (this.stage === 0 && !this.crateOpened) {
-        this.tip('intro', 'You wash up on Kaelu. Search the shipwreck down the beach for supplies.', 'info', 1.5);
+        this.tip('intro', 'You wash up on Velmora. Search the shipwreck down the beach for supplies.', 'info', 1.5);
         this.tip('move', 'WASD to move, Shift to sprint, Space to jump. Follow the compass marker.', 'info', 7);
       }
     });
@@ -399,7 +399,7 @@ export class Quests implements System {
     } else top = socket.y ?? gy;
     const pos = new THREE.Vector3(b.x, top, b.z);
     const target: Target = {
-      kind: 'beacon', label: 'Beacon of Kaelu', material: 'stone', position: pos,
+      kind: 'beacon', label: 'Beacon of Velmora', material: 'stone', position: pos,
       interactLabel: 'Place Sun Shards', reach: 4, interact: () => this.tryLightBeacon(),
     };
     this.sensorTarget(pos.clone().setY(top + 0.3), physics.R.ColliderDesc.cylinder(0.9, 1.8), target);
@@ -483,7 +483,7 @@ export class Quests implements System {
     const b = this.beacon;
     b.lit = true;
     b.litT = instant ? 30 : 0;
-    b.target.label = 'Beacon of Kaelu (burning)';
+    b.target.label = 'Beacon of Velmora (burning)';
     b.target.interact = undefined;
     b.target.interactLabel = undefined;
     b.pillar.visible = true;
@@ -772,7 +772,7 @@ export class Quests implements System {
       (b.ring.material as THREE.MeshBasicMaterial).opacity = 0;
       for (const e of b.emitters) this.particles?.removeEmitter(e);
       b.emitters.length = 0;
-      Object.assign(b.target, { label: 'Beacon of Kaelu', interactLabel: 'Place Sun Shards', interact: () => this.tryLightBeacon() });
+      Object.assign(b.target, { label: 'Beacon of Velmora', interactLabel: 'Place Sun Shards', interact: () => this.tryLightBeacon() });
     }
     if (this.ship) {
       this.ship.removeFromParent();

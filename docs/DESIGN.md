@@ -1,11 +1,11 @@
-# TIDEBOUND — Game Design & Technical Plan
+# EMBERS OF VELMORA — Game Design & Technical Plan
 
 > *The sea took everything. The island will decide what's left.*
 
-**Tidebound** is a first-person survival adventure for the browser. You wash up on the
-volcanic island of **Kaelu** after a shipwreck. To get home you need to survive the days and
+**Embers of Velmora** is a first-person survival adventure for the browser. You wash up on the
+volcanic island of **Velmora** after a shipwreck. To get home you need to survive the days and
 nights, gather and craft, dig into the ruins of the civilization that lived here before you,
-and light the ancient **Beacon of Kaelu** on the summit so a ship will see it.
+and light the ancient **Beacon of Velmora** on the summit so a ship will see it.
 
 Inspirations: *The Forest*, *Subnautica* (tone, discovery), *Raft*, *Stranded Deep*,
 *Zelda: Breath of the Wild* (exploration, readable landmarks), *Far Cry* (lush tropical

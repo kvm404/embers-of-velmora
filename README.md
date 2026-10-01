@@ -1,11 +1,11 @@
-# Tidebound
+# Embers of Velmora
 
 *The sea took everything. The island will decide what's left.*
 
 **▶ Play: https://tidebound-silk.vercel.app** (desktop browser with WebGL2)
 
-**Tidebound** is a first-person survival adventure that runs in your browser. After a shipwreck you wash
-up on the volcanic island of **Kaelu**. Gather, craft, and make it through the nights. Explore the ruins
+**Embers of Velmora** is a first-person survival adventure that runs in your browser. After a shipwreck you wash
+up on the volcanic island of **Velmora**. Gather, craft, and make it through the nights. Explore the ruins
 of the people who lived here before you, recover the three Sun Shards, and light the ancient Beacon
 on the volcano so a ship can find you.
 

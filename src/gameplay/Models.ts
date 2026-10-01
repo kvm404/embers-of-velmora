@@ -382,7 +382,7 @@ export function shardMaterial(): THREE.ShaderMaterial {
   return shardMat;
 }
 
-/** Weathered Kaelu offering stone that a Sun Shard floats above. Origin at ground level. */
+/** Weathered Velmoran offering stone that a Sun Shard floats above. Origin at ground level. */
 export function plinthModel(): THREE.Group {
   const g = new THREE.Group();
   const drum = mesh(faceColors(roughen(new THREE.CylinderGeometry(0.34, 0.46, 0.55, 6, 2), 0.025, 91), COLORS.stone, 0.14), vcMat({ rough: 0.95 }));
@@ -730,7 +730,7 @@ export function crateModel(): THREE.Group {
   return g;
 }
 
-/** Canvas texture of carved Kaelu glyphs (emissive map for a faint golden glow). */
+/** Canvas texture of carved Velmoran glyphs (emissive map for a faint golden glow). */
 function glyphTexture(seed: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 384;

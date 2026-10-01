@@ -70,7 +70,7 @@ export class Landmarks {
     return mesh;
   }
 
-  // ───────────────────────────── Beacon of Kaelu ─────────────────────────────
+  // ───────────────────────────── Beacon of Velmora ─────────────────────────────
 
   private beacon(): void {
     const rand = mulberry32(101);

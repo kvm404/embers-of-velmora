@@ -2,7 +2,7 @@ import { Simplex2, clamp, lerp, smoothstep } from '../utils/noise';
 import type { SurfaceType } from './types';
 
 /**
- * Procedural island of Kaelu.
+ * Procedural island of Velmora.
  *
  * The analytic `sample()` function is evaluated once into a regular grid; the
  * render mesh, the Rapier heightfield collider and `heightAt()` all read from

@@ -2,8 +2,8 @@ import type { GameContext } from './Game';
 import type { System } from './System';
 import { dedicatedGpuTip, gpuInfo, lowerLevel, saveQuality } from './Quality';
 
-const RELOAD_FLAG = 'tidebound.gpuReset';
-const HINT_FLAG = 'tidebound.igpuHint';
+const RELOAD_FLAG = 'velmora.gpuReset';
+const HINT_FLAG = 'velmora.igpuHint';
 
 /**
  * Survives GPU driver resets. When the browser drops the WebGL context (an

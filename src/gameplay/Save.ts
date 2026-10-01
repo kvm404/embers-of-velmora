@@ -1,8 +1,9 @@
 import type { Game, GameContext } from '../core/Game';
 import type { System } from '../core/System';
 import type { PlayerController } from '../player/PlayerController';
+import { LEGACY_SAVE_KEY, readSave } from '../core/legacyStorage';
 
-export const SAVE_KEY = 'tidebound.save.v1';
+export const SAVE_KEY = 'velmora.save.v1';
 const AUTOSAVE_SECONDS = 60;
 
 interface SaveFile {
@@ -65,7 +66,7 @@ export class Save implements System {
 
   private read(): SaveFile | null {
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
+      const raw = readSave(SAVE_KEY);
       if (!raw) return null;
       const f = JSON.parse(raw) as SaveFile;
       if (!f || f.version !== 1 || typeof f.data !== 'object' || f.data === null) return null;
@@ -82,6 +83,7 @@ export class Save implements System {
     try {
       const file: SaveFile = { version: 1, savedAt: Date.now(), data: this.game.saveAll() };
       localStorage.setItem(SAVE_KEY, JSON.stringify(file));
+      localStorage.removeItem(LEGACY_SAVE_KEY); // superseded by the save just written
     } catch (err) {
       console.warn('[save] could not write save', err);
       return false;
@@ -112,7 +114,7 @@ export class Save implements System {
 
   newGame(): void {
     const { events } = this.ctx;
-    try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(LEGACY_SAVE_KEY); } catch { /* ignore */ }
     this.resetRun();
     this.timer = 0;
     events.emit('screen:fade', { to: 0, seconds: 0.8 });

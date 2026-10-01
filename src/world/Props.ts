@@ -18,7 +18,7 @@ import { driftwoodModel, flintModel, rockShape, shellModel, type RockShape } fro
 /**
  * Rocks, boulders, beach debris, loose pickups and the island's landmarks
  * (shipwreck, ruins, jungle temple, waterfall grotto, lighthouse, Beacon of
- * Kaelu); the waterfall and lagoon water belong to world/Water. Publishes quest anchors into `ctx.world.landmarks` during init and
+ * Velmora); the waterfall and lagoon water belong to world/Water. Publishes quest anchors into `ctx.world.landmarks` during init and
  * exposes `blockers` so Vegetation (registered after this) keeps clear of
  * rocks and buildings.
  *
