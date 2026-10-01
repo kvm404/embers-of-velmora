@@ -60,6 +60,10 @@ await page.evaluate(() => {
   // Hide the HUD so the hands are unobstructed.
   const ui = document.querySelector('#ui');
   if (ui) ui.style.visibility = 'hidden';
+  // Mark the screen centre (where the crosshair sits) so aim alignment shows in the shots.
+  const dot = document.createElement('div');
+  dot.style.cssText = 'position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#f33;box-shadow:0 0 0 1px #000;z-index:99;pointer-events:none';
+  document.body.appendChild(dot);
 });
 await page.waitForTimeout(3000);
 
@@ -88,18 +92,13 @@ async function pose(name, item, anim) {
     }
   }, { item });
   await page.waitForTimeout(900);
-  if (anim) {
-    await page.evaluate(anim);
-    await page.waitForTimeout(60);
-    await page.evaluate(() => { window.__game.ctx.state.paused = true; });
-  } else {
-    await page.evaluate(() => { window.__game.ctx.state.paused = true; });
-  }
+  // Freeze in the same tick the animation time is set, so the shot shows exactly that time.
+  await page.evaluate(`${anim ?? ''};window.__game.ctx.state.paused = true;`);
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(outDir, `${name}.png`) });
   await page.evaluate(() => {
     const vm = window.__game.ctx.get('viewmodel');
-    vm.swing = null; vm.use = null;
+    vm.swing = null; vm.use = null; vm.blockT = 0;
     window.__game.ctx.state.paused = false;
   });
   console.log(`shot ${name}`);
@@ -110,11 +109,18 @@ const useAt = (kind, t) => `(() => { const vm = window.__game.ctx.get('viewmodel
 
 await pose('empty', null);
 await pose('axe', 'stone_axe');
-await pose('axe_windup', 'stone_axe', swingAt(0.12));
-await pose('axe_strike', 'stone_axe', swingAt(0.2));
+await pose('axe_windup', 'stone_axe', swingAt(0.13));
+await pose('axe_mid', 'stone_axe', swingAt(0.17));
+await pose('axe_strike', 'stone_axe', swingAt(0.3));
 await pose('spear', 'spear');
-await pose('spear_thrust', 'spear', `(() => { const vm = window.__game.ctx.get('viewmodel'); vm.swing = { style: 'thrust', t: 0.2 }; })()`);
+await pose('axe_impact', 'stone_axe', swingAt(0.19));
+await pose('torch_swipe', 'torch', `(() => { const vm = window.__game.ctx.get('viewmodel'); vm.swing = { style: 'swipe', t: 0.19 }; })()`);
+await pose('spear_thrust', 'spear', `(() => { const vm = window.__game.ctx.get('viewmodel'); vm.swing = { style: 'thrust', t: 0.19 }; })()`);
 await pose('torch', 'torch');
+const blockOn = `(() => { const vm = window.__game.ctx.get('viewmodel'); vm.blockT = 1; })()`;
+await pose('axe_block', 'stone_axe', blockOn);
+await pose('spear_block', 'spear', blockOn);
+await pose('torch_block', 'torch', blockOn);
 await pose('berries', 'berries');
 await pose('berries_eat', 'berries', useAt('eat', 0.5));
 await pose('cooked_fish', 'cooked_fish');
