@@ -7,6 +7,7 @@ Read `docs/DESIGN.md` for the game design and architecture.
 - `npm run dev` starts the dev server
 - `npx tsc` typechecks (must pass before every commit)
 - `npm run build` builds for production
+- `npm run deploy` builds and deploys to Cloudflare (https://velmora.krvaibhav.dev, config in `wrangler.jsonc`)
 - `node scripts/smoke.mjs --out <dir> [--shot name:x,y,z,yaw,pitch[,hours]]` launches headless Chrome,
   loads the game, and fails on any page/console error. It saves `spawn.png` plus one PNG per `--shot`.
   If `y` is more than 3 m above the ground, the player is put into noclip so it can take aerial shots.
