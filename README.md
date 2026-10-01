@@ -2,7 +2,7 @@
 
 *The sea took everything. The island will decide what's left.*
 
-**▶ Play: https://tidebound-silk.vercel.app** (desktop browser with WebGL2)
+**▶ Play: https://velmora.krvaibhav.dev** (desktop browser with WebGL2)
 
 **Embers of Velmora** is a first-person survival adventure that runs in your browser. After a shipwreck you wash
 up on the volcanic island of **Velmora**. Gather, craft, and make it through the nights. Explore the ruins

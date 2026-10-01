@@ -1,0 +1,7 @@
+{
+  // Static hosting on Cloudflare (Workers static assets): `npm run deploy` builds and uploads dist/.
+  "name": "embers-of-velmora",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "velmora.krvaibhav.dev", "custom_domain": true }]
+}
