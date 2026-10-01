@@ -351,6 +351,7 @@ export class Crabs implements Species {
         c.aiAccum = 0;
       }
       this.move(c, dt);
+      if (!c.active) continue; // despawned this frame; don't redraw it
       if (dist < SHOW_DIST) this.animate(c, dt, dist);
       else if (c.visible) this.hideParts(c);
     }

@@ -33,16 +33,16 @@ const k = (t: number, ease: Key['ease'], px: number, py: number, pz: number, rx:
 const SWINGS: Record<Style, Key[]> = {
   chop: [
     k(0, 'out', 0, 0, 0, 0, 0, 0),
-    k(0.13, 'out', 0.05, 0.1, 0.07, 0.95, -0.12, -0.35),
-    k(0.19, 'in', -0.08, -0.1, -0.15, -1.05, 0.14, 0.28),
-    k(0.3, 'out', -0.1, -0.15, -0.1, -1.3, 0.2, 0.36),
+    k(0.13, 'out', -0.01, 0.21, -0.21, 0.98, -0.09, -0.29),
+    k(0.19, 'in', -0.01, 0.09, -0.08, -1.06, 0.15, 0.23),
+    k(0.3, 'out', -0.07, -0.03, -0.17, -1.28, 0.21, 0.33),
     k(0.62, 'inout', 0, 0, 0, 0, 0, 0),
   ],
   thrust: [
     k(0, 'out', 0, 0, 0, 0, 0, 0),
-    k(0.13, 'out', 0.02, 0.02, 0.13, 0.12, 0, -0.05),
-    k(0.19, 'in', -0.04, 0.03, -0.34, -0.06, 0.03, 0.02),
-    k(0.32, 'out', -0.04, 0.02, -0.36, -0.08, 0.03, 0.02),
+    k(0.13, 'out', 0.01, -0.01, 0.13, 0.05, 0, -0.03),
+    k(0.19, 'in', -0.027, 0.022, -0.34, 0, 0, 0),
+    k(0.32, 'out', -0.029, 0.023, -0.36, 0, 0, 0),
     k(0.7, 'inout', 0, 0, 0, 0, 0, 0),
   ],
   punch: [
@@ -83,7 +83,9 @@ function sampleKeys(keys: Key[], t: number, out: Pose): boolean {
 interface ArmPose { p: THREE.Vector3; r: THREE.Euler }
 type V3 = [number, number, number];
 /** Rest pose for one item: right (and left) arm transforms in view space, and the item in the fist. */
-interface HoldPose { R: [...V3, ...V3]; L?: [...V3, ...V3]; hold?: { p: V3; r: V3; s?: number } }
+/** `block` overrides the guard offset (added to R at full block). */
+interface HoldPose { R: [...V3, ...V3]; L?: [...V3, ...V3]; hold?: { p: V3; r: V3; s?: number }; block?: [...V3, ...V3] }
+const BLOCK: NonNullable<HoldPose['block']> = [-0.13, 0.1, 0.06, 0.35, 0, 0.95];
 
 /**
  * Arm space has the grip vertical through the fist, fingers wrapping toward -Z,
@@ -99,9 +101,10 @@ const FOOD: HoldPose = { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.55], hold: { p: [0, 
 const POSES: Partial<Record<ItemId | 'empty' | 'placeable', HoldPose>> = {
   empty: { R: [0.25, -0.172, -0.39, 0.7, 0.6, 1.4], L: [-0.25, -0.172, -0.39, 0.7, -0.6, -1.4] },
   placeable: { R: [0.13, -0.195, -0.38, 0.75, 0.9, 1.2], L: [-0.13, -0.195, -0.38, 0.75, -0.9, -1.2] },
-  stone_axe: { R: [0.22, -0.155, -0.4, 0.55, 0.35, 0.8], hold: { p: [0, 0, 0], r: [-0.4, 0.9, 0] } },
-  spear: { R: [0.2, -0.17, -0.4, 0.3, 0.2, 0.7], hold: { p: [0, 0, 0], r: [-1.25, 0.05, 0.08] } },
-  torch: { R: [0.21, -0.16, -0.41, 0.4, 0.3, 0.6], hold: { p: [0, -0.07, 0], r: [-0.15, 0, 0] } },
+  stone_axe: { R: [0.32, -0.22, -0.4, 0.59, 0.33, 0.49], hold: { p: [0, 0, 0], r: [-0.4, 0.9, 0] } },
+  spear: { R: [0.2, -0.17, -0.4, 0.33, 0.1, 0.96], hold: { p: [0, 0, 0], r: [-1.75, 0.05, 0.21] } },
+  // Carried low and wide so the flame stays out of the centre; the guard raises it into view.
+  torch: { R: [0.4, -0.32, -0.5, 0.42, 0.33, 0.55], hold: { p: [0, -0.07, 0], r: [-0.15, 0, 0] }, block: [-0.17, 0.22, 0.06, 0.15, 0, 0.8] },
   water_flask: { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.5], hold: { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0] } },
   water_flask_full: { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.5], hold: { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0] } },
   sun_shard: { ...FOOD, hold: { p: [0, 0.05, -0.02], r: [0.3, 0.5, 0], s: 0.5 } },
@@ -187,6 +190,7 @@ export class ViewModel implements System {
   private readonly qa = new THREE.Quaternion();
   private readonly size = new THREE.Vector2();
   private baseR: ArmPose = toArm(POSES.empty!.R);
+  private block: NonNullable<HoldPose['block']> = BLOCK;
   private baseL: ArmPose = toArm(POSES.empty!.L!);
 
   private won = false;
@@ -357,6 +361,7 @@ export class ViewModel implements System {
     this.heldId = item;
     const pose = poseFor(item);
     this.baseR = toArm(pose.R);
+    this.block = pose.block ?? BLOCK;
     this.baseL = toArm(pose.L ?? LEFT_TUCKED);
     this.flameAnchor = null;
     const { state } = this.ctx;
@@ -524,12 +529,13 @@ export class ViewModel implements System {
     }
     // Block: bring the tool (or fists) up and across the face.
     this.blockT = lerp(this.blockT, p.blocking ? 1 : 0, 1 - Math.exp(-adt * 14));
-    const bk = this.blockT;
-    pose.px -= 0.13 * bk;
-    pose.py += 0.1 * bk;
-    pose.pz += 0.06 * bk;
-    pose.rx += 0.35 * bk;
-    pose.rz += 0.95 * bk;
+    const bk = this.blockT, g = this.block;
+    pose.px += g[0] * bk;
+    pose.py += g[1] * bk;
+    pose.pz += g[2] * bk;
+    pose.rx += g[3] * bk;
+    pose.ry += g[4] * bk;
+    pose.rz += g[5] * bk;
     // Sprint & swim poses.
     pose.rx += this.sprintT * 0.3 + this.swimT * 0.2;
     pose.rz += this.sprintT * 0.25;
