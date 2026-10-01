@@ -334,6 +334,9 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
             if (this.onPinned(b, dist)) continue;
           }
           if (b.puppet) this.puppetThink(b); else this.think(b, adt, dist);
+          // think() may despawn it (e.g. leaving at dawn). Animating it now would redraw
+          // the pose into the cleared slots and leave an unhittable statue behind.
+          if (!b.active) continue;
         }
         // Integrate heading and speed (movement happens in fixedUpdate).
         const turn = b.speed < 0.3 ? b.turnRate * 1.3 : b.turnRate;

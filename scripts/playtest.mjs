@@ -401,6 +401,24 @@ const harvested = await S(() => {
 });
 check('harvested a boulder, tree, stick, stone, grass and bush', Object.values(harvested).every(Boolean), JSON.stringify(harvested));
 
+// ── 8c. A Night Stalker leaving at dawn despawns cleanly (no frozen statue) ─
+const leave = await S(async () => {
+  const ctx = window.__game.ctx;
+  const cr = ctx.get('creatures');
+  const sp = cr.species.get('stalker');
+  const { id } = cr.spawnInFront('stalker', 15);
+  const s = sp.beasts[id];
+  await new Promise((r) => setTimeout(r, 300));
+  // Dawn: it slinks off and despawns from inside its own think().
+  s.state = 'leave';
+  s.timer = 0;
+  await new Promise((r) => setTimeout(r, 800));
+  const m = ctx.camera.matrix.clone();
+  sp.batches.body.mesh.getMatrixAt(s.pose.slots.body, m);
+  return { active: s.active, visible: s.pose.visible, scale: m.getMaxScaleOnAxis() };
+});
+check('stalker leaving at dawn is hidden, not left frozen', !leave.active && !leave.visible && leave.scale === 0, JSON.stringify(leave));
+
 // ── 9. Save / new game / continue ───────────────────────────────────────────
 const saved = await S(() => {
   const ctx = window.__game.ctx;
