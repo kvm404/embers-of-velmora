@@ -83,7 +83,9 @@ function sampleKeys(keys: Key[], t: number, out: Pose): boolean {
 interface ArmPose { p: THREE.Vector3; r: THREE.Euler }
 type V3 = [number, number, number];
 /** Rest pose for one item: right (and left) arm transforms in view space, and the item in the fist. */
-interface HoldPose { R: [...V3, ...V3]; L?: [...V3, ...V3]; hold?: { p: V3; r: V3; s?: number } }
+/** `block` overrides the guard offset (added to R at full block). */
+interface HoldPose { R: [...V3, ...V3]; L?: [...V3, ...V3]; hold?: { p: V3; r: V3; s?: number }; block?: [...V3, ...V3] }
+const BLOCK: NonNullable<HoldPose['block']> = [-0.13, 0.1, 0.06, 0.35, 0, 0.95];
 
 /**
  * Arm space has the grip vertical through the fist, fingers wrapping toward -Z,
@@ -101,7 +103,8 @@ const POSES: Partial<Record<ItemId | 'empty' | 'placeable', HoldPose>> = {
   placeable: { R: [0.13, -0.195, -0.38, 0.75, 0.9, 1.2], L: [-0.13, -0.195, -0.38, 0.75, -0.9, -1.2] },
   stone_axe: { R: [0.32, -0.22, -0.4, 0.59, 0.33, 0.49], hold: { p: [0, 0, 0], r: [-0.4, 0.9, 0] } },
   spear: { R: [0.2, -0.17, -0.4, 0.33, 0.1, 0.96], hold: { p: [0, 0, 0], r: [-1.75, 0.05, 0.21] } },
-  torch: { R: [0.4, -0.32, -0.5, 0.42, 0.33, 0.55], hold: { p: [0, -0.07, 0], r: [-0.15, 0, 0] } },
+  // Carried low and wide so the flame stays out of the centre; the guard raises it into view.
+  torch: { R: [0.4, -0.32, -0.5, 0.42, 0.33, 0.55], hold: { p: [0, -0.07, 0], r: [-0.15, 0, 0] }, block: [-0.17, 0.22, 0.06, 0.15, 0, 0.8] },
   water_flask: { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.5], hold: { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0] } },
   water_flask_full: { R: [0.2, -0.17, -0.4, 0.45, 0.3, 0.5], hold: { p: [0, 0.045, -0.01], r: [0.1, 0.3, 0] } },
   sun_shard: { ...FOOD, hold: { p: [0, 0.05, -0.02], r: [0.3, 0.5, 0], s: 0.5 } },
@@ -187,6 +190,7 @@ export class ViewModel implements System {
   private readonly qa = new THREE.Quaternion();
   private readonly size = new THREE.Vector2();
   private baseR: ArmPose = toArm(POSES.empty!.R);
+  private block: NonNullable<HoldPose['block']> = BLOCK;
   private baseL: ArmPose = toArm(POSES.empty!.L!);
 
   private won = false;
@@ -357,6 +361,7 @@ export class ViewModel implements System {
     this.heldId = item;
     const pose = poseFor(item);
     this.baseR = toArm(pose.R);
+    this.block = pose.block ?? BLOCK;
     this.baseL = toArm(pose.L ?? LEFT_TUCKED);
     this.flameAnchor = null;
     const { state } = this.ctx;
@@ -524,12 +529,13 @@ export class ViewModel implements System {
     }
     // Block: bring the tool (or fists) up and across the face.
     this.blockT = lerp(this.blockT, p.blocking ? 1 : 0, 1 - Math.exp(-adt * 14));
-    const bk = this.blockT;
-    pose.px -= 0.13 * bk;
-    pose.py += 0.1 * bk;
-    pose.pz += 0.06 * bk;
-    pose.rx += 0.35 * bk;
-    pose.rz += 0.95 * bk;
+    const bk = this.blockT, g = this.block;
+    pose.px += g[0] * bk;
+    pose.py += g[1] * bk;
+    pose.pz += g[2] * bk;
+    pose.rx += g[3] * bk;
+    pose.ry += g[4] * bk;
+    pose.rz += g[5] * bk;
     // Sprint & swim poses.
     pose.rx += this.sprintT * 0.3 + this.swimT * 0.2;
     pose.rz += this.sprintT * 0.25;
