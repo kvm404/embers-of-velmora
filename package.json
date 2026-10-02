@@ -13,6 +13,8 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "license": "MIT",
+  "author": "Kumar Vaibhav (https://x.com/krvaibhavm)",
+  "repository": "github:kvm404/embers-of-velmora",
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
     "@fontsource/cinzel": "^5.3.0",

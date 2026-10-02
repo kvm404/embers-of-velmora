@@ -6,7 +6,7 @@ import type { Action } from '../core/Input';
 import { QUALITY_PRESETS, dedicatedGpuTip, gpuInfo, saveQuality, type QualityLevel } from '../core/Quality';
 import { el, esc, keyLabel, toggle } from './dom';
 import { readSave } from '../core/legacyStorage';
-import { glyph, sunOrnament } from './icons';
+import { brandIcon, glyph, sunOrnament } from './icons';
 import { getModals, type Modals } from './Modals';
 import { commitSettings, loadSettings } from './settings';
 
@@ -26,6 +26,18 @@ interface SaveApi extends System {
 }
 
 const SAVE_KEY = 'velmora.save.v1';
+
+const AUTHOR = 'Kumar Vaibhav';
+const AUTHOR_X = 'krvaibhavm';
+const REPO_URL = 'https://github.com/kvm404/embers-of-velmora';
+
+/** Author links (X profile, source on GitHub), shared by the title footer and the win credits. */
+function authorLinks(): string {
+  const a = (href: string, label: string, inner: string) =>
+    `<a class="tb-link" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="${label}">${inner}</a>`;
+  return a(`https://x.com/${AUTHOR_X}`, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`)
+    + a(REPO_URL, 'Source code on GitHub', `${brandIcon('github')}GitHub`);
+}
 
 /** Day recorded in the save file, read defensively (format owned by gameplay/Save). */
 function readSavedDay(): number | undefined {
@@ -194,7 +206,7 @@ export class Menus implements System {
         </nav>
       </div>
       <div class="tb-foot">
-        <span class="tb-foot-left">Isle of Velmora · v0.1</span>
+        <span class="tb-foot-left tb-author"><span>Made by ${AUTHOR}</span>${authorLinks()}<span class="tb-ver">v0.1</span></span>
         <span class="tb-hints"><kbd>↑</kbd><kbd>↓</kbd> Select <kbd>Enter</kbd> Confirm <kbd>Esc</kbd> Back</span>
       </div>
       <div class="tb-confirm" role="dialog" aria-label="Start a new game">
@@ -214,15 +226,21 @@ export class Menus implements System {
       if (!act) return;
       if (act === 'continue') this.continueGame();
       else if (act === 'new') {
-        if (this.saveApi?.hasSave?.()) this.confirm.classList.add('show');
+        if (this.saveApi?.hasSave?.()) {
+          this.confirm.classList.add('show');
+          this.confirm.querySelector<HTMLButtonElement>('[data-act="cancel-new"]')?.focus();
+        }
         else this.newGame();
       } else if (act === 'confirm-new') {
         this.confirm.classList.remove('show');
         this.newGame();
-      } else if (act === 'cancel-new') this.confirm.classList.remove('show');
+      } else if (act === 'cancel-new') {
+        this.confirm.classList.remove('show');
+        t.querySelector<HTMLButtonElement>('[data-act="new"]')?.focus(); // keep keyboard focus on the menu
+      }
       else if (act === 'settings' || act === 'controls') this.openSheet(act, t);
     });
-    this.menuKeys(t);
+    this.menuKeys(t, true);
   }
 
   private showTitle(): void {
@@ -636,9 +654,10 @@ export class Menus implements System {
         <dl class="tb-stats"></dl>
         <div class="tb-credits">
           <p>Embers of Velmora</p>
+          <p><span>Made by</span>${AUTHOR}<span class="tb-credit-links">${authorLinks()}</span></p>
           <p><span>World</span>Velmora's sky, sea and stone</p>
-          <p><span>Built with</span>Three.js · Rapier · postprocessing</p>
-          <p><span>Thanks</span>for playing</p>
+          <p><span>Built with</span>Three.js</p>
+          <p class="tb-thanks"><span>Thanks for playing</span></p>
         </div>
         <div class="tb-win-actions">
           <button type="button" class="tb-btn" data-act="again">Play again</button>
@@ -655,6 +674,7 @@ export class Menus implements System {
       }
       else if (act === 'title') this.modals.open('title');
     });
+    this.menuKeys(w, true);
     this.ctx.uiRoot.appendChild(w);
   }
 
@@ -693,9 +713,30 @@ export class Menus implements System {
 
   // ─────────────────────────────────────────────────────────── keyboard nav helpers
 
-  private menuKeys(root: HTMLElement): void {
+  /**
+   * Arrow keys move through the menu buttons. With `tabFocus`, Tab / Shift+Tab also cycle through every
+   * control and link on the screen: Input cancels Tab globally (it's the inventory key), so the browser
+   * never moves focus itself. Not for the pause menu, where Tab opens the inventory.
+   */
+  private menuKeys(root: HTMLElement, tabFocus = false): void {
     root.addEventListener('keydown', (e) => {
+      // An open confirm dialog keeps focus inside it.
+      const dialog = root.querySelector<HTMLElement>('.tb-confirm.show');
+      if (tabFocus && e.key === 'Tab') {
+        // Closed sheets and dialogs are skipped.
+        const items = [...(dialog ?? root).querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)',
+        )].filter((n) => n.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        if (!items.length) return;
+        const i = items.indexOf(document.activeElement as HTMLElement);
+        const n = items.length;
+        items[i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + n) % n].focus();
+        e.preventDefault();
+        return;
+      }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      // Sliders and selects use the arrows themselves; the menu behind a dialog stays out of reach.
+      if (dialog || (e.target as HTMLElement).closest('input, select')) return;
       const items = [...root.querySelectorAll<HTMLButtonElement>('.tb-menu button:not(:disabled)')];
       if (!items.length) return;
       const i = items.indexOf(document.activeElement as HTMLButtonElement);
