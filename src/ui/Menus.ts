@@ -234,7 +234,7 @@ export class Menus implements System {
       } else if (act === 'cancel-new') this.confirm.classList.remove('show');
       else if (act === 'settings' || act === 'controls') this.openSheet(act, t);
     });
-    this.menuKeys(t);
+    this.menuKeys(t, true);
   }
 
   private showTitle(): void {
@@ -668,6 +668,7 @@ export class Menus implements System {
       }
       else if (act === 'title') this.modals.open('title');
     });
+    this.menuKeys(w, true);
     this.ctx.uiRoot.appendChild(w);
   }
 
@@ -706,8 +707,25 @@ export class Menus implements System {
 
   // ─────────────────────────────────────────────────────────── keyboard nav helpers
 
-  private menuKeys(root: HTMLElement): void {
+  /**
+   * Arrow keys move through the menu buttons. With `tabFocus`, Tab / Shift+Tab also cycle through every
+   * button and link on the screen: Input cancels Tab globally (it's the inventory key), so the browser
+   * never moves focus itself. Not for the pause menu, where Tab opens the inventory.
+   */
+  private menuKeys(root: HTMLElement, tabFocus = false): void {
     root.addEventListener('keydown', (e) => {
+      if (tabFocus && e.key === 'Tab') {
+        // An open confirm dialog keeps focus inside it; closed sheets and dialogs are skipped.
+        const scope = root.querySelector<HTMLElement>('.tb-confirm.show') ?? root;
+        const items = [...scope.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')]
+          .filter((n) => n.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        if (!items.length) return;
+        const i = items.indexOf(document.activeElement as HTMLElement);
+        const n = items.length;
+        items[i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + n) % n].focus();
+        e.preventDefault();
+        return;
+      }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       const items = [...root.querySelectorAll<HTMLButtonElement>('.tb-menu button:not(:disabled)')];
       if (!items.length) return;
