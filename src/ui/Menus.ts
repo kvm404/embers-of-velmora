@@ -234,7 +234,10 @@ export class Menus implements System {
       } else if (act === 'confirm-new') {
         this.confirm.classList.remove('show');
         this.newGame();
-      } else if (act === 'cancel-new') this.confirm.classList.remove('show');
+      } else if (act === 'cancel-new') {
+        this.confirm.classList.remove('show');
+        t.querySelector<HTMLButtonElement>('[data-act="new"]')?.focus(); // keep keyboard focus on the menu
+      }
       else if (act === 'settings' || act === 'controls') this.openSheet(act, t);
     });
     this.menuKeys(t, true);
