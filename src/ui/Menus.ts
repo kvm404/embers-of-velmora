@@ -656,7 +656,7 @@ export class Menus implements System {
           <p>Embers of Velmora</p>
           <p><span>Made by</span>${AUTHOR}<span class="tb-credit-links">${authorLinks()}</span></p>
           <p><span>World</span>Velmora's sky, sea and stone</p>
-          <p><span>Built with</span>Three.js · Rapier · postprocessing</p>
+          <p><span>Built with</span>Three.js</p>
           <p><span>Thanks</span>for playing</p>
         </div>
         <div class="tb-win-actions">
