@@ -657,7 +657,7 @@ export class Menus implements System {
           <p><span>Made by</span>${AUTHOR}<span class="tb-credit-links">${authorLinks()}</span></p>
           <p><span>World</span>Velmora's sky, sea and stone</p>
           <p><span>Built with</span>Three.js</p>
-          <p><span>Thanks</span>for playing</p>
+          <p class="tb-thanks"><span>Thanks for playing</span></p>
         </div>
         <div class="tb-win-actions">
           <button type="button" class="tb-btn" data-act="again">Play again</button>
