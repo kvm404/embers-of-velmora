@@ -43,3 +43,9 @@ Three.js · Rapier3D physics · pmndrs postprocessing · WebAudio (all sound and
 Vite + TypeScript. The island, vegetation, creatures, and props are procedural.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design and architecture.
+
+## Author
+Made by **Kumar Vaibhav** ([@krvaibhavm](https://x.com/krvaibhavm) on X).
+
+## License
+[MIT](LICENSE)

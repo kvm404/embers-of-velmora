@@ -6,7 +6,7 @@ import type { Action } from '../core/Input';
 import { QUALITY_PRESETS, dedicatedGpuTip, gpuInfo, saveQuality, type QualityLevel } from '../core/Quality';
 import { el, esc, keyLabel, toggle } from './dom';
 import { readSave } from '../core/legacyStorage';
-import { glyph, sunOrnament } from './icons';
+import { brandIcon, glyph, sunOrnament } from './icons';
 import { getModals, type Modals } from './Modals';
 import { commitSettings, loadSettings } from './settings';
 
@@ -26,6 +26,18 @@ interface SaveApi extends System {
 }
 
 const SAVE_KEY = 'velmora.save.v1';
+
+const AUTHOR = 'Kumar Vaibhav';
+const AUTHOR_X = 'krvaibhavm';
+const REPO_URL = 'https://github.com/kvm404/embers-of-velmora';
+
+/** Author links (X profile, source on GitHub), shared by the title footer and the win credits. */
+function authorLinks(): string {
+  const a = (href: string, label: string, inner: string) =>
+    `<a class="tb-link" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="${label}">${inner}</a>`;
+  return a(`https://x.com/${AUTHOR_X}`, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`)
+    + a(REPO_URL, 'Source code on GitHub', `${brandIcon('github')}GitHub`);
+}
 
 /** Day recorded in the save file, read defensively (format owned by gameplay/Save). */
 function readSavedDay(): number | undefined {
@@ -194,7 +206,7 @@ export class Menus implements System {
         </nav>
       </div>
       <div class="tb-foot">
-        <span class="tb-foot-left">Isle of Velmora · v0.1</span>
+        <span class="tb-foot-left tb-author"><span>Made by ${AUTHOR}</span>${authorLinks()}<span class="tb-ver">v0.1</span></span>
         <span class="tb-hints"><kbd>↑</kbd><kbd>↓</kbd> Select <kbd>Enter</kbd> Confirm <kbd>Esc</kbd> Back</span>
       </div>
       <div class="tb-confirm" role="dialog" aria-label="Start a new game">
@@ -636,6 +648,7 @@ export class Menus implements System {
         <dl class="tb-stats"></dl>
         <div class="tb-credits">
           <p>Embers of Velmora</p>
+          <p><span>Made by</span>${AUTHOR}<span class="tb-credit-links">${authorLinks()}</span></p>
           <p><span>World</span>Velmora's sky, sea and stone</p>
           <p><span>Built with</span>Three.js · Rapier · postprocessing</p>
           <p><span>Thanks</span>for playing</p>
