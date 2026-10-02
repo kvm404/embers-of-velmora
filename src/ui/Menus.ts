@@ -226,7 +226,10 @@ export class Menus implements System {
       if (!act) return;
       if (act === 'continue') this.continueGame();
       else if (act === 'new') {
-        if (this.saveApi?.hasSave?.()) this.confirm.classList.add('show');
+        if (this.saveApi?.hasSave?.()) {
+          this.confirm.classList.add('show');
+          this.confirm.querySelector<HTMLButtonElement>('[data-act="cancel-new"]')?.focus();
+        }
         else this.newGame();
       } else if (act === 'confirm-new') {
         this.confirm.classList.remove('show');
@@ -709,16 +712,18 @@ export class Menus implements System {
 
   /**
    * Arrow keys move through the menu buttons. With `tabFocus`, Tab / Shift+Tab also cycle through every
-   * button and link on the screen: Input cancels Tab globally (it's the inventory key), so the browser
+   * control and link on the screen: Input cancels Tab globally (it's the inventory key), so the browser
    * never moves focus itself. Not for the pause menu, where Tab opens the inventory.
    */
   private menuKeys(root: HTMLElement, tabFocus = false): void {
     root.addEventListener('keydown', (e) => {
+      // An open confirm dialog keeps focus inside it.
+      const dialog = root.querySelector<HTMLElement>('.tb-confirm.show');
       if (tabFocus && e.key === 'Tab') {
-        // An open confirm dialog keeps focus inside it; closed sheets and dialogs are skipped.
-        const scope = root.querySelector<HTMLElement>('.tb-confirm.show') ?? root;
-        const items = [...scope.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]')]
-          .filter((n) => n.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        // Closed sheets and dialogs are skipped.
+        const items = [...(dialog ?? root).querySelectorAll<HTMLElement>(
+          'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)',
+        )].filter((n) => n.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
         if (!items.length) return;
         const i = items.indexOf(document.activeElement as HTMLElement);
         const n = items.length;
@@ -727,6 +732,8 @@ export class Menus implements System {
         return;
       }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      // Sliders and selects use the arrows themselves; the menu behind a dialog stays out of reach.
+      if (dialog || (e.target as HTMLElement).closest('input, select')) return;
       const items = [...root.querySelectorAll<HTMLButtonElement>('.tb-menu button:not(:disabled)')];
       if (!items.length) return;
       const i = items.indexOf(document.activeElement as HTMLButtonElement);
