@@ -122,6 +122,14 @@ export class Habitat {
     return g < wy ? wy : NaN;
   }
 
+  /**
+   * Sea or lagoon at (x, z): ground lower than `margin` above sea level (the shore
+   * waves wash up to ~0.25 m) or under the lagoon surface. Walkers never step in.
+   */
+  isWater(x: number, z: number, margin = 0.35): boolean {
+    return this.world.heightAt(x, z) < this.world.seaLevel + margin || this.inLagoon(x, z);
+  }
+
   /** Dry, not too steep ground for walkers. */
   walkable(x: number, z: number, minNy = 0.8, minH = 0.35): boolean {
     const w = this.world;

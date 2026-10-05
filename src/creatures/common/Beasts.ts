@@ -61,6 +61,11 @@ const tmpDir = new THREE.Vector2();
 const strikeFrom = { x: 0, y: 0, z: 0 };
 const strikeDir = { x: 0, y: 0, z: 0 };
 const DETOURS = [0.5, -0.5, 1.0, -1.0, 1.6, -1.6, 2.3, -2.3, Math.PI];
+/** How far past the capsule edge the water check looks along the step. */
+const SHORE_LOOK = 0.35;
+/** Scratch outputs (no per-step allocation): the step allowed by keepDry, the uphill direction. */
+const step = { x: 0, z: 0 };
+const uphill = { x: 0, z: 0 };
 
 /**
  * Shared machinery for large walking animals: pooled kinematic bodies,
@@ -337,6 +342,12 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
           // think() may despawn it (e.g. leaving at dawn). Animating it now would redraw
           // the pose into the cleared slots and leave an unhittable statue behind.
           if (!b.active) continue;
+          // Somehow in the water (spawned or shoved there): wade straight back up the beach.
+          if (!b.puppet && this.env.habitat.isWater(p.x, p.z) && this.uphillAt(p.x, p.z)) {
+            b.wantYaw = yawOf(uphill.x, uphill.z);
+            b.wantSpeed = Math.max(b.wantSpeed, 2.5);
+            b.detour = 0;
+          }
         }
         // Integrate heading and speed (movement happens in fixedUpdate).
         const turn = b.speed < 0.3 ? b.turnRate * 1.3 : b.turnRate;
@@ -367,8 +378,51 @@ export abstract class BeastSpecies<B extends Beast = Beast> implements Species {
       const yaw = b.pose.yaw;
       tmpDir.set(Math.sin(yaw), Math.cos(yaw)).multiplyScalar(b.speed * dt);
       const mp = b.mover.body.translation();
-      b.mover.move(tmpDir.x, tmpDir.y, dt, yaw, w.heightAt(mp.x, mp.z));
+      this.keepDry(mp.x, mp.z, tmpDir.x, tmpDir.y);
+      b.mover.move(step.x, step.z, dt, yaw, w.heightAt(mp.x, mp.z));
     }
+  }
+
+  /**
+   * Hard shoreline: steering only looks one point ahead (and lunges/detours skip it), so the
+   * step itself is vetoed if it would carry the body into the sea or lagoon. A blocked step
+   * slides along the shore (its downhill part is dropped) or stops. Writes the result to `step`.
+   */
+  private keepDry(x: number, z: number, dx: number, dz: number): void {
+    step.x = dx; step.z = dz;
+    if (!this.stepWet(x, z, dx, dz)) return;
+    if (this.uphillAt(x, z)) {
+      const down = dx * uphill.x + dz * uphill.z;
+      if (down < 0) {
+        step.x = dx - down * uphill.x;
+        step.z = dz - down * uphill.z;
+        if (!this.stepWet(x, z, step.x, step.z)) return;
+      }
+    }
+    step.x = step.z = 0;
+  }
+
+  /** Would stepping (dx, dz) from (x, z) put the front of the body in water? Climbing out is always allowed. */
+  private stepWet(x: number, z: number, dx: number, dz: number): boolean {
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) return false;
+    const look = this.cfg.capsule.radius + SHORE_LOOK;
+    const lx = x + dx + (dx / len) * look, lz = z + dz + (dz / len) * look;
+    const habitat = this.env.habitat;
+    if (!habitat.isWater(lx, lz)) return false;
+    const w = this.env.ctx.world;
+    return !(habitat.isWater(x, z) && w.heightAt(lx, lz) > w.heightAt(x, z));
+  }
+
+  /** Unit uphill direction at (x, z) into `uphill`; false on flat ground. */
+  private uphillAt(x: number, z: number): boolean {
+    const w = this.env.ctx.world;
+    const gx = w.heightAt(x + 0.5, z) - w.heightAt(x - 0.5, z);
+    const gz = w.heightAt(x, z + 0.5) - w.heightAt(x, z - 0.5);
+    const g = Math.hypot(gx, gz);
+    if (g < 1e-4) return false;
+    uphill.x = gx / g; uphill.z = gz / g;
+    return true;
   }
 
   dispose(): void {
