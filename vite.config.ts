@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-  // Relative base so the build works on GitHub Pages under /<repo>/.
+  // Relative base so the build works when served from any path.
   base: './',
   server: { port: 5173, host: true },
   build: {
