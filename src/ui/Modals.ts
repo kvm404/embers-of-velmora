@@ -35,8 +35,6 @@ export class Modals {
   private veilUp = false;
   /** Callback that opens the pause menu (installed by Menus). */
   onPauseRequest: (() => void) | null = null;
-  /** Transient cards (e.g. lore) that Esc closes before it pauses. Each returns true if it hid something. */
-  private dismissers: Array<() => boolean> = [];
 
   constructor(private readonly ctx: GameContext) {
     window.addEventListener('keydown', (e) => this.onKey(e));
@@ -56,17 +54,6 @@ export class Modals {
 
   register(layer: Layer): void {
     this.layers.set(layer.id, layer);
-  }
-
-  /** Let Esc close a transient on-screen card instead of opening the pause menu. */
-  addDismisser(fn: () => boolean): void {
-    this.dismissers.push(fn);
-  }
-
-  private dismissTransient(): boolean {
-    let hid = false;
-    for (const fn of this.dismissers) if (fn()) hid = true;
-    return hid;
   }
 
   isOpen(id?: string): boolean {
@@ -175,10 +162,6 @@ export class Modals {
         this.ignoreUnlockUntil = performance.now() + 600;
         this.close(top.id, false);
         if (this.stack.length === 0 && state.started && state.player.alive) this.setVeil(true);
-      } else if (e.code === 'Escape' && this.dismissTransient()) {
-        // Same pointer-lock dance as closing a panel: the lock is usually gone already.
-        this.ignoreUnlockUntil = performance.now() + 600;
-        if (!this.ctx.input.locked && state.started && state.player.alive) this.setVeil(true);
       } else if (state.started && state.player.alive) {
         this.onPauseRequest?.();
       }
@@ -200,8 +183,6 @@ export class Modals {
   private onLockChange(): void {
     const { input, state } = this.ctx;
     if (input.locked) {
-      // A stale grace window from an earlier Esc must not cover the next real unlock.
-      this.ignoreUnlockUntil = 0;
       this.setVeil(false);
       return;
     }
@@ -213,12 +194,6 @@ export class Modals {
       }
       // Chrome may also deliver the Esc keydown that broke the lock; don't let it close the pause menu.
       this.ignoreEscUntil = performance.now() + 250;
-      // The browser eats the Esc that releases pointer lock, so this is the only signal we get.
-      // With a card on screen that Esc was meant for it (an alt-tab also loses focus).
-      if (document.hasFocus() && this.dismissTransient()) {
-        this.setVeil(true);
-        return;
-      }
       this.onPauseRequest?.();
     }
   }

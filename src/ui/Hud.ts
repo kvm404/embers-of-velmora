@@ -85,7 +85,6 @@ export class Hud implements System {
     ev.on('toast', ({ text, kind }) => this.toast(text, kind ?? 'info'));
     ev.on('item:pickup', ({ item, count }) => this.pickup(item, count));
     ev.on('lore:found', ({ title, text }) => this.showLore(title, text));
-    getModals(ctx).addDismisser(() => this.hideLore());
     ev.on('quest:updated', () => this.refreshQuest(true));
     // Gameplay already toasts crafting and quest completion; we only animate the tracker.
     ev.on('game:saved', () => this.flashSaved());
@@ -512,21 +511,13 @@ export class Hud implements System {
       <div class="tb-lore-eyebrow">${glyph('scroll')}<span>Lore discovered</span></div>
       <h3>${esc(title)}</h3>
       <p>${esc(text)}</p>
-      <div class="tb-lore-foot">Recorded in your journal <kbd>J</kbd><span class="sep"></span>Close <kbd>Esc</kbd></div>`;
+      <div class="tb-lore-foot">Recorded in your journal <kbd>J</kbd></div>`;
     this.momentEl.classList.remove('show');
     this.momentTimer = 0;
     this.lore.classList.remove('show');
     void this.lore.offsetWidth;
     this.lore.classList.add('show');
     this.loreTimer = Math.min(14, 6 + text.length / 30);
-  }
-
-  /** Esc closes the lore card early. True if it was on screen (not with the HUD hidden). */
-  private hideLore(): boolean {
-    if (this.loreTimer <= 0 || !this.root.classList.contains('show')) return false;
-    this.loreTimer = 0;
-    this.lore.classList.remove('show');
-    return true;
   }
 
   private flashSaved(): void {

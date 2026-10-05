@@ -266,40 +266,6 @@ const lore = await S(() => window.__t.events('lore:found').map((e) => e.p.id));
 check('reading the ruins tablet emits lore:found', lore.includes('ruins'), `${tprompt} → ${lore.join()}`);
 q = await S(() => ({ ...window.__game.ctx.state.quest }));
 check('quest advances to Three Sun Shards', q.id === 'sun_shards', q.id);
-await shot('lore-card');
-const loreShown = await S(() => !!document.querySelector('.tb-lore.show'));
-await page.keyboard.press('Escape');
-await wait(200);
-const afterEsc = await S(() => ({ card: !!document.querySelector('.tb-lore.show'), paused: window.__game.ctx.state.paused }));
-check('Esc closes the lore card without pausing', loreShown && !afterEsc.card && !afterEsc.paused, `${loreShown} → ${JSON.stringify(afterEsc)}`);
-await page.keyboard.press('Escape');
-await wait(200);
-const pausedNow = await S(() => window.__game.ctx.state.paused);
-check('with no card up, Esc pauses again', pausedNow);
-await page.keyboard.press('Escape');
-await wait(200);
-// In a real browser the Esc that releases pointer lock never reaches the page, only the lock change.
-await wait(700); // past the unlock grace window left by closing the pause menu
-const viaLock = await S(() => {
-  const ctx = window.__game.ctx;
-  ctx.events.emit('lore:found', { id: 'test', title: 'Test', text: 'Esc via pointer lock.' });
-  const shown = !!document.querySelector('.tb-lore.show');
-  document.dispatchEvent(new Event('pointerlockchange'));
-  return { shown, card: !!document.querySelector('.tb-lore.show'), pauseMenu: !!document.querySelector('.tb-pause.show') };
-});
-check('losing pointer lock (browser Esc) closes the lore card, not pause', viaLock.shown && !viaLock.card && !viaLock.pauseMenu, JSON.stringify(viaLock));
-await wait(400); // past the Esc grace window that lock change opened
-// With the HUD hidden (H) the card is invisible, so Esc must pause as usual.
-await S(() => window.__game.ctx.events.emit('lore:found', { id: 'test', title: 'Test', text: 'Hidden HUD.' }));
-await page.keyboard.press('h');
-await wait(200);
-await page.keyboard.press('Escape');
-await wait(200);
-check('with the HUD hidden, Esc pauses even if a lore card is pending', await S(() => window.__game.ctx.state.paused));
-await page.keyboard.press('Escape');
-await wait(200);
-await page.keyboard.press('h');
-await wait(700);
 
 // ── 7. Collect the three shards ─────────────────────────────────────────────
 for (const id of ['temple', 'cave', 'lighthouse']) {
