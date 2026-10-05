@@ -200,6 +200,8 @@ export class Modals {
   private onLockChange(): void {
     const { input, state } = this.ctx;
     if (input.locked) {
+      // A stale grace window from an earlier Esc must not cover the next real unlock.
+      this.ignoreUnlockUntil = 0;
       this.setVeil(false);
       return;
     }

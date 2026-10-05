@@ -285,9 +285,9 @@ const viaLock = await S(() => {
   ctx.events.emit('lore:found', { id: 'test', title: 'Test', text: 'Esc via pointer lock.' });
   const shown = !!document.querySelector('.tb-lore.show');
   document.dispatchEvent(new Event('pointerlockchange'));
-  return { shown, card: !!document.querySelector('.tb-lore.show'), paused: ctx.state.paused };
+  return { shown, card: !!document.querySelector('.tb-lore.show'), pauseMenu: !!document.querySelector('.tb-pause.show') };
 });
-check('losing pointer lock (browser Esc) closes the lore card, not pause', viaLock.shown && !viaLock.card && !viaLock.paused, JSON.stringify(viaLock));
+check('losing pointer lock (browser Esc) closes the lore card, not pause', viaLock.shown && !viaLock.card && !viaLock.pauseMenu, JSON.stringify(viaLock));
 await wait(400); // past the Esc grace window that lock change opened
 // With the HUD hidden (H) the card is invisible, so Esc must pause as usual.
 await S(() => window.__game.ctx.events.emit('lore:found', { id: 'test', title: 'Test', text: 'Hidden HUD.' }));
