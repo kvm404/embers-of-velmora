@@ -241,6 +241,9 @@ export class Hud implements System {
     const visible = state.started && !this.hidden && !m.isOpen('title') && !m.isOpen('death') && !m.isOpen('win');
     toggle(this.root, 'show', visible);
     this.updateFps(dt);
+    // E (the key that read it) closes the lore card. Interaction skips E while this is set.
+    if (state.loreOpen && this.ctx.input.enabled && this.ctx.input.wasPressed('interact')) this.hideLore();
+    state.loreOpen = visible && this.loreTimer > 0;
     if (!visible) return;
     if (this.compassW === 0) this.measure();
 
@@ -511,13 +514,18 @@ export class Hud implements System {
       <div class="tb-lore-eyebrow">${glyph('scroll')}<span>Lore discovered</span></div>
       <h3>${esc(title)}</h3>
       <p>${esc(text)}</p>
-      <div class="tb-lore-foot">Recorded in your journal <kbd>J</kbd></div>`;
+      <div class="tb-lore-foot">Recorded in your journal <kbd>J</kbd><span class="sep"></span>Close <kbd>E</kbd></div>`;
     this.momentEl.classList.remove('show');
     this.momentTimer = 0;
     this.lore.classList.remove('show');
     void this.lore.offsetWidth;
     this.lore.classList.add('show');
     this.loreTimer = Math.min(14, 6 + text.length / 30);
+  }
+
+  private hideLore(): void {
+    this.loreTimer = 0;
+    this.lore.classList.remove('show');
   }
 
   private flashSaved(): void {

@@ -180,8 +180,8 @@ export class Interaction implements System {
 
     if (!input.enabled) return;
 
-    // E: interact / drink.
-    if (input.wasPressed('interact')) {
+    // E: interact / drink. With a lore card up, E closes the card (Hud) instead.
+    if (input.wasPressed('interact') && !state.loreOpen) {
       if (this.target?.interact && hit && hit.toi <= (this.target.reach ?? DEFAULT_REACH)) this.target.interact();
       else if (this.water) this.drink(this.water);
     }

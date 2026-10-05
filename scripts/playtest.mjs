@@ -266,6 +266,20 @@ const lore = await S(() => window.__t.events('lore:found').map((e) => e.p.id));
 check('reading the ruins tablet emits lore:found', lore.includes('ruins'), `${tprompt} → ${lore.join()}`);
 q = await S(() => ({ ...window.__game.ctx.state.quest }));
 check('quest advances to Three Sun Shards', q.id === 'sun_shards', q.id);
+await shot('lore-card');
+const card = () => S(() => ({ shown: !!document.querySelector('.tb-lore.show'), reads: window.__t.events('lore:found').length, paused: window.__game.ctx.state.paused }));
+const loreBefore = await card();
+check('lore card shows with an E close hint', loreBefore.shown && await S(() => /Close\s*E/.test(document.querySelector('.tb-lore-foot')?.textContent ?? '')));
+await page.keyboard.press('e');
+await wait(300);
+const closed = await card();
+check('E closes the lore card without re-reading the tablet', !closed.shown && closed.reads === loreBefore.reads && !closed.paused, JSON.stringify({ loreBefore, closed }));
+await page.keyboard.press('e');
+await wait(300);
+const again = await card();
+check('E on the tablet reads it again', again.shown && again.reads === loreBefore.reads + 1, JSON.stringify(again));
+await page.keyboard.press('e');
+await wait(300);
 
 // ── 7. Collect the three shards ─────────────────────────────────────────────
 for (const id of ['temple', 'cave', 'lighthouse']) {
