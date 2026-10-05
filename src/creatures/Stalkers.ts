@@ -34,6 +34,8 @@ const DAMAGE = 15;
 const FIRE_R = 12;
 const TORCH_R = 10;
 const HIT_R = 1.8;
+/** Height above sea level the stalk point must clear, so they wait a little up the beach. */
+const SHORE_MARGIN = 1.0;
 
 type StalkerState = 'approach' | 'stalk' | 'lunge' | 'retreat' | 'flee' | 'leave' | 'dead' | 'idle';
 
@@ -162,7 +164,8 @@ function buildStalkerBatches(pool: number): Record<string, PartBatch> {
 /**
  * Night Stalkers: 2–4 dark, glowing-eyed predators that emerge from the jungle
  * edge at night, circle the player, and lunge when unwatched. They keep 12 m
- * away from campfires, bolt from a lit torch within 10 m, and slink back into
+ * away from campfires, bolt from a lit torch within 10 m, never enter the
+ * water (they pace the shore while the player swims), and slink back into
  * the jungle at dawn.
  */
 export class Stalkers extends BeastSpecies<Stalker> {
@@ -300,7 +303,8 @@ export class Stalkers extends BeastSpecies<Stalker> {
         s.wantYaw = toPlayer;
         s.wantSpeed = dist > 40 ? 4 : 2.6;
         this.steer(s, false);
-        if (dist < 24 && pl.alive) {
+        // A swimmer can't be circled: gather on the shore early instead of piling into the surf.
+        if (pl.alive && (dist < 24 || (pl.inWater && dist < 60))) {
           this.spot(s);
           s.state = 'stalk';
           s.orbit = Math.atan2(p.x - pl.feet.x, p.z - pl.feet.z);
@@ -323,13 +327,25 @@ export class Stalkers extends BeastSpecies<Stalker> {
           const k = (FIRE_R + 1.5) / Math.max(fd, 0.01);
           tx = f.x + (tx - f.x) * k; tz = f.z + (tz - f.z) * k;
         }
+        // Orbit point out at sea (player swimming or on the waterline): pace the shore
+        // at the last dry spot towards it, or hold and watch when there is none.
+        let shore = false, hold = false;
+        if (this.env.habitat.isWater(tx, tz, SHORE_MARGIN)) {
+          shore = true;
+          if (this.shoreToward(p.x, p.z, tx, tz)) { tx = this.shore.x; tz = this.shore.z; } else hold = true;
+        }
         // Head towards the orbit point, eyes locked on the player.
         const dx = tx - p.x, dz = tz - p.z;
         const off = Math.hypot(dx, dz);
-        s.wantYaw = off > 0.6 ? yawOf(dx, dz) : toPlayer + s.orbitDir * Math.PI / 2;
-        s.wantSpeed = Math.min(3.2, 1.3 + off * 0.6);
         p.headYaw = Math.max(-1, Math.min(1, angleDiff(p.yaw, toPlayer)));
-        this.steer(s, false);
+        if (hold || (shore && off < 0.6)) {
+          s.wantYaw = toPlayer;
+          s.wantSpeed = 0;
+        } else {
+          s.wantYaw = off > 0.6 ? yawOf(dx, dz) : toPlayer + s.orbitDir * Math.PI / 2;
+          s.wantSpeed = Math.min(3.2, 1.3 + off * 0.6);
+          this.steer(s, false);
+        }
         // Being watched makes them hesitate; turning your back invites a lunge.
         const vx = this.env.viewDir.x, vz = this.env.viewDir.y;
         const facing = ((p.x - pl.feet.x) * vx + (p.z - pl.feet.z) * vz) / Math.max(dist, 0.01);
@@ -338,7 +354,7 @@ export class Stalkers extends BeastSpecies<Stalker> {
         s.howl -= dt;
         if (s.howl <= 0) { s.howl = 10 + Math.random() * 14; this.env.vocal('stalker', 'growl', p.x, p.groundY + 0.6, p.z); }
         const safeByFire = this.nearFire(pl.feet.x, pl.feet.z) < FIRE_R;
-        if (s.lungeIn <= 0 && !pl.torchLit && !safeByFire && dist < 16 && this.othersNotLunging(s)) {
+        if (s.lungeIn <= 0 && !pl.torchLit && !pl.inWater && !safeByFire && dist < 16 && this.othersNotLunging(s)) {
           s.state = 'lunge';
           s.timer = 2.8;
           p.jaw = 1;
@@ -361,7 +377,7 @@ export class Stalkers extends BeastSpecies<Stalker> {
           s.attackCd = 2;
           s.state = 'retreat';
           s.timer = 1.4;
-        } else if (s.timer <= 0 || !pl.alive || this.nearFire(pl.feet.x, pl.feet.z) < FIRE_R) {
+        } else if (s.timer <= 0 || !pl.alive || pl.inWater || this.nearFire(pl.feet.x, pl.feet.z) < FIRE_R) {
           s.state = 'retreat';
           s.timer = 1.2;
         }
@@ -412,6 +428,32 @@ export class Stalkers extends BeastSpecies<Stalker> {
   }
 
   private readonly fire = { x: 1e9, z: 1e9 };
+  private readonly shore = { x: 0, z: 0 };
+
+  /**
+   * Last dry spot (to within half a metre) on the straight line from (x, z) towards
+   * the wet point (tx, tz), written to `this.shore`. False when (x, z) itself is wet.
+   */
+  private shoreToward(x: number, z: number, tx: number, tz: number): boolean {
+    const habitat = this.env.habitat;
+    if (habitat.isWater(x, z, SHORE_MARGIN)) return false;
+    // March out to the first water crossing (a sandbar beyond it is unreachable),
+    // then bisect that interval: `lo` stays dry, `hi` stays wet.
+    const len = Math.hypot(tx - x, tz - z);
+    const dk = Math.min(1, 2 / Math.max(len, 0.01));
+    let lo = 0, hi = 1;
+    for (let k = dk; k < 1; k += dk) {
+      if (habitat.isWater(x + (tx - x) * k, z + (tz - z) * k, SHORE_MARGIN)) { hi = k; break; }
+      lo = k;
+    }
+    while ((hi - lo) * len > 0.5) {
+      const k = (lo + hi) * 0.5;
+      if (habitat.isWater(x + (tx - x) * k, z + (tz - z) * k, SHORE_MARGIN)) hi = k; else lo = k;
+    }
+    this.shore.x = x + (tx - x) * lo;
+    this.shore.z = z + (tz - z) * lo;
+    return true;
+  }
 
   /** Closest lit campfire (far away sentinel when there are none). Returns a shared scratch object. */
   private closestFire(x: number, z: number): { x: number; z: number } {

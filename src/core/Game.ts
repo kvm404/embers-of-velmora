@@ -83,6 +83,8 @@ export interface SharedState {
   settings: Settings;
   /** gameplay/Building writes: lit campfire positions (creatures avoid them, player heals near them). */
   campfires: Array<{ x: number; y: number; z: number }>;
+  /** ui/Hud writes: a lore card is on screen. E closes it instead of interacting. */
+  loreOpen: boolean;
   /** True while menus/pause are open. Gameplay systems should idle. */
   paused: boolean;
   /** True once the player clicks "Play" on the title screen. */
@@ -146,6 +148,7 @@ export class Game {
       quest: { id: 'washed_ashore', title: 'Washed Ashore', objective: 'Look around the beach.', shards: 0, waypoint: null },
       settings: { master: 0.8, music: 0.6, sfx: 0.9, ambience: 0.8, sensitivity: 1, fov: 70, invertY: false, showFps: false },
       campfires: [],
+      loreOpen: false,
       paused: true,
       started: false,
     };

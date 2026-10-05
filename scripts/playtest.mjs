@@ -266,6 +266,27 @@ const lore = await S(() => window.__t.events('lore:found').map((e) => e.p.id));
 check('reading the ruins tablet emits lore:found', lore.includes('ruins'), `${tprompt} → ${lore.join()}`);
 q = await S(() => ({ ...window.__game.ctx.state.quest }));
 check('quest advances to Three Sun Shards', q.id === 'sun_shards', q.id);
+await shot('lore-card');
+const card = () => S(() => ({ shown: !!document.querySelector('.tb-lore.show'), reads: window.__t.events('lore:found').length, paused: window.__game.ctx.state.paused }));
+const loreBefore = await card();
+check('lore card shows with an E close hint', loreBefore.shown && await S(() => /Close\s*E/.test(document.querySelector('.tb-lore-foot')?.textContent ?? '')));
+await page.keyboard.press('e');
+await wait(300);
+const closed = await card();
+check('E closes the lore card without re-reading the tablet', !closed.shown && closed.reads === loreBefore.reads && !closed.paused, JSON.stringify({ loreBefore, closed }));
+await page.keyboard.press('e');
+await wait(300);
+const again = await card();
+check('E on the tablet reads it again', again.shown && again.reads === loreBefore.reads + 1, JSON.stringify(again));
+await page.keyboard.press('e');
+await wait(300);
+// A card left up when the player dies must not survive the respawn (and swallow E).
+await S(() => window.__game.ctx.events.emit('lore:found', { id: 'test', title: 'Test', text: 'Dies with you.' }));
+await wait(100);
+await S(() => window.__game.ctx.events.emit('player:hurt', { amount: 999, source: 'test' }));
+await wait(4500);
+const reborn = await S(() => ({ alive: window.__game.ctx.state.player.alive, card: !!document.querySelector('.tb-lore.show'), claim: window.__game.ctx.state.loreOpen }));
+check('a lore card does not survive death and respawn', reborn.alive && !reborn.card && !reborn.claim, JSON.stringify(reborn));
 
 // ── 7. Collect the three shards ─────────────────────────────────────────────
 for (const id of ['temple', 'cave', 'lighthouse']) {

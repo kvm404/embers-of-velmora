@@ -95,6 +95,8 @@ export class Hud implements System {
     ev.on('rescue:ship', () => this.moment('ship', 'A sail on the horizon', 'A ship is turning toward Velmora'));
     ev.on('ui:modal', ({ open }) => toggle(this.root, 'modal', open));
     ev.on('player:respawn', () => this.fxDamage.getAnimations().forEach((a) => a.cancel()));
+    // A card frozen behind the death screen shouldn't come back (and claim E) after respawn.
+    ev.on('player:died', () => this.hideLore());
     window.addEventListener('resize', () => this.measure());
   }
 
@@ -241,7 +243,12 @@ export class Hud implements System {
     const visible = state.started && !this.hidden && !m.isOpen('title') && !m.isOpen('death') && !m.isOpen('win');
     toggle(this.root, 'show', visible);
     this.updateFps(dt);
-    if (!visible) return;
+    // E (the key that read it) closes the lore card. Interaction skips E while this is set.
+    if (state.loreOpen && this.ctx.input.enabled && this.ctx.input.wasPressed('interact')) this.hideLore();
+    if (!visible) {
+      state.loreOpen = false;
+      return;
+    }
     if (this.compassW === 0) this.measure();
 
     const s = state.survival;
@@ -286,6 +293,7 @@ export class Hud implements System {
       this.loreTimer -= dt;
       if (this.loreTimer <= 0) this.lore.classList.remove('show');
     }
+    state.loreOpen = this.loreTimer > 0;
     for (const [id, f] of this.feedRows) {
       f.timer -= dt;
       if (f.timer <= 0 && !f.row.classList.contains('out')) {
@@ -511,13 +519,19 @@ export class Hud implements System {
       <div class="tb-lore-eyebrow">${glyph('scroll')}<span>Lore discovered</span></div>
       <h3>${esc(title)}</h3>
       <p>${esc(text)}</p>
-      <div class="tb-lore-foot">Recorded in your journal <kbd>J</kbd></div>`;
+      <div class="tb-lore-foot">Recorded in your journal <kbd>J</kbd><span class="sep"></span>Close <kbd>E</kbd></div>`;
     this.momentEl.classList.remove('show');
     this.momentTimer = 0;
     this.lore.classList.remove('show');
     void this.lore.offsetWidth;
     this.lore.classList.add('show');
     this.loreTimer = Math.min(14, 6 + text.length / 30);
+  }
+
+  private hideLore(): void {
+    this.loreTimer = 0;
+    this.lore.classList.remove('show');
+    this.ctx.state.loreOpen = false;
   }
 
   private flashSaved(): void {
@@ -550,8 +564,7 @@ export class Hud implements System {
   private onLoaded(): void {
     this.feed.innerHTML = '';
     this.feedRows.clear();
-    this.lore.classList.remove('show');
-    this.loreTimer = 0;
+    this.hideLore();
     this.momentEl.classList.remove('show');
     this.momentTimer = 0;
     this.fxDamage.getAnimations().forEach((a) => a.cancel());

@@ -261,12 +261,14 @@ export class ViewModel implements System {
     ev.on('player:block', () => { this.jolt = 0.6; });
     ev.on('ui:hud', ({ visible }) => { this.photo = !visible; });
     ev.on('screen:fade', ({ to, seconds }) => this.fadeScreen(to, seconds));
-    ev.on('player:underwater', ({ value }) => {
-      if (value && ctx.state.player.torchLit) {
+    const douse = (wet: boolean) => {
+      if (wet && ctx.state.player.torchLit) {
         this.setTorch(false);
         ev.emit('toast', { text: 'Your torch hissed out.', kind: 'warn' });
       }
-    });
+    };
+    ev.on('player:enterWater', () => douse(true));
+    ev.on('player:underwater', ({ value }) => douse(value));
     this.onEquip(ctx.state.player.equipped);
   }
 
@@ -390,7 +392,7 @@ export class ViewModel implements System {
       this.flameAnchor = m.getObjectByName('flame') ?? null;
     }
     const wasLit = state.player.torchLit;
-    if (item === 'torch') this.setTorch(!state.player.underwater);
+    if (item === 'torch') this.setTorch(!this.torchWet());
     else if (wasLit) this.setTorch(false);
   }
 
@@ -405,9 +407,15 @@ export class ViewModel implements System {
     }
   }
 
+  /** Swimming or under the surface: the torch can't burn. */
+  private torchWet(): boolean {
+    const p = this.ctx.state.player;
+    return p.inWater || p.underwater;
+  }
+
   setTorch(lit: boolean): void {
     const p = this.ctx.state.player;
-    if (lit && this.heldId !== 'torch') return;
+    if (lit && (this.heldId !== 'torch' || this.torchWet())) return;
     if (p.torchLit === lit) return;
     p.torchLit = lit;
     this.ctx.events.emit('torch:toggled', { lit });
@@ -424,11 +432,14 @@ export class ViewModel implements System {
     // Torch toggle (F). If the torch is in the hotbar but not in hand, equip it.
     if (!state.paused && state.started && state.player.alive && input.enabled && input.wasPressed('torch')) {
       if (this.heldId === 'torch') {
-        if (state.player.underwater) this.ctx.events.emit('toast', { text: 'It won\'t light underwater.', kind: 'warn' });
+        if (!state.player.torchLit && this.torchWet()) this.ctx.events.emit('toast', { text: 'You can\'t light a torch in the water.', kind: 'warn' });
         else this.setTorch(!state.player.torchLit);
       } else {
         const idx = state.inventory.slots.findIndex((s, i) => i < 6 && s?.item === 'torch');
-        if (idx >= 0) this.ctx.events.emit('ui:selectSlot', { index: idx });
+        if (idx >= 0) {
+          this.ctx.events.emit('ui:selectSlot', { index: idx });
+          if (this.torchWet()) this.ctx.events.emit('toast', { text: 'You can\'t light a torch in the water.', kind: 'warn' });
+        }
         else if (state.inventory.slots.some((s) => s?.item === 'torch')) this.ctx.events.emit('toast', { text: 'Move your torch to the hotbar to use it.', kind: 'info' });
       }
     }
