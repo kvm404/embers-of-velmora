@@ -437,9 +437,15 @@ export class Stalkers extends BeastSpecies<Stalker> {
   private shoreToward(x: number, z: number, tx: number, tz: number): boolean {
     const habitat = this.env.habitat;
     if (habitat.isWater(x, z, SHORE_MARGIN)) return false;
-    // Bisect the dry→wet edge: `lo` stays dry, `hi` stays wet.
+    // March out to the first water crossing (a sandbar beyond it is unreachable),
+    // then bisect that interval: `lo` stays dry, `hi` stays wet.
     const len = Math.hypot(tx - x, tz - z);
+    const dk = Math.min(1, 2 / Math.max(len, 0.01));
     let lo = 0, hi = 1;
+    for (let k = dk; k < 1; k += dk) {
+      if (habitat.isWater(x + (tx - x) * k, z + (tz - z) * k, SHORE_MARGIN)) { hi = k; break; }
+      lo = k;
+    }
     while ((hi - lo) * len > 0.5) {
       const k = (lo + hi) * 0.5;
       if (habitat.isWater(x + (tx - x) * k, z + (tz - z) * k, SHORE_MARGIN)) hi = k; else lo = k;
