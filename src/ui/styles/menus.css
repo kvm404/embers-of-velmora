@@ -630,13 +630,22 @@
 .tb-stats dd { margin: 0; font: 700 calc(var(--s) * 30) / 1 var(--font-display); color: var(--gold-hi); font-variant-numeric: tabular-nums; }
 .tb-stats dd small { margin-left: 0.2em; font: 600 calc(var(--s) * 13) / 1 var(--font-ui); letter-spacing: 0.04em; color: var(--ink-dim); }
 .tb-stats dt { font: 600 calc(var(--s) * 10.5) / 1.2 var(--font-ui); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-dim); }
-.tb-credits { display: grid; gap: calc(var(--s) * 5); margin-bottom: calc(var(--s) * 26); }
-.tb-credits p { margin: 0; font: 400 calc(var(--s) * 12.5) / 1.4 var(--font-ui); color: rgba(242, 230, 201, 0.6); }
-.tb-credits p:first-child { font: 700 calc(var(--s) * 14) / 1.4 var(--font-display); letter-spacing: 0.3em; color: var(--parchment); margin-bottom: calc(var(--s) * 4); }
-.tb-credits span { display: inline-block; min-width: 7em; margin-right: 1em; text-align: right; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; font-size: 0.85em; color: var(--gold); }
-.tb-credits .tb-thanks { margin-top: calc(var(--s) * 4); }
-.tb-credits .tb-thanks span { min-width: 0; margin: 0; text-align: center; }
-.tb-credits .tb-credit-links { display: inline-flex; flex-wrap: wrap; gap: calc(var(--s) * 12); min-width: 0; margin: 0 0 0 calc(var(--s) * 14); text-align: left; font: inherit; letter-spacing: normal; text-transform: none; color: inherit; }
+.tb-credits { display: flex; flex-direction: column; align-items: center; margin-bottom: calc(var(--s) * 26); }
+:where(.tb-credits p) { margin: 0; }
+.tb-thanks span { font: 600 calc(var(--s) * 13) / 1.4 var(--font-ui); letter-spacing: 0.22em; text-transform: uppercase; color: var(--gold); }
+.tb-credits-title {
+  display: flex; align-items: center; gap: calc(var(--s) * 14);
+  font: 700 calc(var(--s) * 14) / 1.4 var(--font-display); letter-spacing: 0.3em; color: var(--parchment);
+}
+.tb-credits-title::before, .tb-credits-title::after {
+  content: ''; width: calc(var(--s) * 48); height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold));
+}
+.tb-credits-title::after { background: linear-gradient(90deg, var(--gold), transparent); }
+.tb-credit-rows { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--s) * 6) calc(var(--s) * 16); align-items: center; margin: calc(var(--s) * 14) 0 calc(var(--s) * 16); }
+.tb-credit-rows dt { text-align: right; font: 600 calc(var(--s) * 10.5) / 1.4 var(--font-ui); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
+.tb-credit-rows dd { margin: 0; text-align: left; font: 400 calc(var(--s) * 13) / 1.4 var(--font-ui); color: rgba(242, 230, 201, 0.75); }
+.tb-credits .tb-credit-links { display: flex; }
 .tb-win-actions { display: flex; justify-content: center; gap: calc(var(--s) * 12); }
 .tb-win.show .tb-win-card > * { animation: tb-rise 1.4s var(--ease-out) both; }
 .tb-win.show .tb-win-card > :nth-child(1) { animation-delay: 0.8s; }
