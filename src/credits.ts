@@ -1,7 +1,7 @@
 /**
  * Author credit, the single source for every place the game names its maker:
  * the title footer and win credits (ui/Menus), the console greeting (main),
- * and the notice stamped on top of every built JS file (vite.config).
+ * and the notice on top of the built JS (vite.config).
  */
 export const AUTHOR = 'Kumar Vaibhav';
 export const AUTHOR_X = 'krvaibhavm';
@@ -14,4 +14,5 @@ export const CREDIT_NOTICE = [
   `${GAME}, created by ${AUTHOR} (@${AUTHOR_X} on X, ${AUTHOR_URL}).`,
   `Original: ${SITE}`,
   `Copyright (c) 2026 ${AUTHOR}. MIT License: keep this notice in all copies.`,
+  'Bundled third-party libraries keep their own licenses.',
 ];
