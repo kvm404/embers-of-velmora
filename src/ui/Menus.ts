@@ -29,14 +29,12 @@ const SAVE_KEY = 'velmora.save.v1';
 
 const AUTHOR = 'Kumar Vaibhav';
 const AUTHOR_X = 'krvaibhavm';
-const REPO_URL = 'https://github.com/kvm404/embers-of-velmora';
 
-/** Author links (X profile, source on GitHub), shared by the title footer and the win credits. */
+/** Author link (X profile), shared by the title footer and the win credits. */
 function authorLinks(): string {
   const a = (href: string, label: string, inner: string) =>
     `<a class="tb-link" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="${label}">${inner}</a>`;
-  return a(`https://x.com/${AUTHOR_X}`, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`)
-    + a(REPO_URL, 'Source code on GitHub', `${brandIcon('github')}GitHub`);
+  return a(`https://x.com/${AUTHOR_X}`, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`);
 }
 
 /** Day recorded in the save file, read defensively (format owned by gameplay/Save). */
@@ -653,11 +651,12 @@ export class Menus implements System {
         <p class="tb-win-lede"></p>
         <dl class="tb-stats"></dl>
         <div class="tb-credits">
-          <p>Embers of Velmora</p>
-          <p><span>Made by</span>${AUTHOR}<span class="tb-credit-links">${authorLinks()}</span></p>
-          <p><span>World</span>Velmora's sky, sea and stone</p>
-          <p><span>Built with</span>Three.js</p>
-          <p class="tb-thanks"><span>Thanks for playing</span></p>
+          <p class="tb-credits-title">Embers of Velmora</p>
+          <p class="tb-credits-label">A game by</p>
+          <p class="tb-credits-name">${AUTHOR}</p>
+          <p class="tb-credit-links">${authorLinks()}</p>
+          <p class="tb-credits-built">Built with Three.js</p>
+          <p class="tb-thanks">Thanks for playing</p>
         </div>
         <div class="tb-win-actions">
           <button type="button" class="tb-btn" data-act="again">Play again</button>
