@@ -521,9 +521,9 @@ export class Hud implements System {
     this.loreTimer = Math.min(14, 6 + text.length / 30);
   }
 
-  /** Esc closes the lore card early. True if it was showing. */
+  /** Esc closes the lore card early. True if it was on screen (not with the HUD hidden). */
   private hideLore(): boolean {
-    if (this.loreTimer <= 0) return false;
+    if (this.loreTimer <= 0 || !this.root.classList.contains('show')) return false;
     this.loreTimer = 0;
     this.lore.classList.remove('show');
     return true;

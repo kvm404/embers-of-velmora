@@ -288,6 +288,18 @@ const viaLock = await S(() => {
   return { shown, card: !!document.querySelector('.tb-lore.show'), paused: ctx.state.paused };
 });
 check('losing pointer lock (browser Esc) closes the lore card, not pause', viaLock.shown && !viaLock.card && !viaLock.paused, JSON.stringify(viaLock));
+await wait(400); // past the Esc grace window that lock change opened
+// With the HUD hidden (H) the card is invisible, so Esc must pause as usual.
+await S(() => window.__game.ctx.events.emit('lore:found', { id: 'test', title: 'Test', text: 'Hidden HUD.' }));
+await page.keyboard.press('h');
+await wait(200);
+await page.keyboard.press('Escape');
+await wait(200);
+check('with the HUD hidden, Esc pauses even if a lore card is pending', await S(() => window.__game.ctx.state.paused));
+await page.keyboard.press('Escape');
+await wait(200);
+await page.keyboard.press('h');
+await wait(700);
 
 // ── 7. Collect the three shards ─────────────────────────────────────────────
 for (const id of ['temple', 'cave', 'lighthouse']) {
