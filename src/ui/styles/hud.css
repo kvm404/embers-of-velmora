@@ -665,6 +665,7 @@ kbd {
   font: 500 calc(var(--s) * 12) / 1 var(--font-ui);
   color: #7a5a30;
 }
+.tb-lore-foot .sep { width: 1px; height: 1em; margin: 0 calc(var(--s) * 6); background: rgba(60, 40, 20, 0.35); }
 .tb-lore kbd { color: var(--ink-dark); border-color: rgba(60, 40, 20, 0.45); background: rgba(255, 255, 255, 0.35); }
 
 .tb-fps {
