@@ -95,6 +95,8 @@ export class Hud implements System {
     ev.on('rescue:ship', () => this.moment('ship', 'A sail on the horizon', 'A ship is turning toward Velmora'));
     ev.on('ui:modal', ({ open }) => toggle(this.root, 'modal', open));
     ev.on('player:respawn', () => this.fxDamage.getAnimations().forEach((a) => a.cancel()));
+    // A card frozen behind the death screen shouldn't come back (and claim E) after respawn.
+    ev.on('player:died', () => this.hideLore());
     window.addEventListener('resize', () => this.measure());
   }
 
@@ -243,8 +245,10 @@ export class Hud implements System {
     this.updateFps(dt);
     // E (the key that read it) closes the lore card. Interaction skips E while this is set.
     if (state.loreOpen && this.ctx.input.enabled && this.ctx.input.wasPressed('interact')) this.hideLore();
-    state.loreOpen = visible && this.loreTimer > 0;
-    if (!visible) return;
+    if (!visible) {
+      state.loreOpen = false;
+      return;
+    }
     if (this.compassW === 0) this.measure();
 
     const s = state.survival;
@@ -289,6 +293,7 @@ export class Hud implements System {
       this.loreTimer -= dt;
       if (this.loreTimer <= 0) this.lore.classList.remove('show');
     }
+    state.loreOpen = this.loreTimer > 0;
     for (const [id, f] of this.feedRows) {
       f.timer -= dt;
       if (f.timer <= 0 && !f.row.classList.contains('out')) {
@@ -526,6 +531,7 @@ export class Hud implements System {
   private hideLore(): void {
     this.loreTimer = 0;
     this.lore.classList.remove('show');
+    this.ctx.state.loreOpen = false;
   }
 
   private flashSaved(): void {
@@ -558,8 +564,7 @@ export class Hud implements System {
   private onLoaded(): void {
     this.feed.innerHTML = '';
     this.feedRows.clear();
-    this.lore.classList.remove('show');
-    this.loreTimer = 0;
+    this.hideLore();
     this.momentEl.classList.remove('show');
     this.momentTimer = 0;
     this.fxDamage.getAnimations().forEach((a) => a.cancel());

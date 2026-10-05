@@ -586,7 +586,8 @@ export class Building implements System {
     this.jumpConfirm = Math.max(0, this.jumpConfirm - dt);
     const fresh = this.boardedFrame;
     this.boardedFrame = false;
-    if (!fresh && !state.paused && input.enabled && input.wasPressed('interact')) {
+    // E closes an open lore card first (Hud).
+    if (!fresh && !state.paused && input.enabled && input.wasPressed('interact') && !state.loreOpen) {
       if (landing) this.leaveRaft(landing);
       else if (this.jumpConfirm > 0) this.leaveRaft({ x: pos.x + Math.cos(s.yaw) * 1.8, y: pos.y - 1.4, z: pos.z - Math.sin(s.yaw) * 1.8 });
       else {

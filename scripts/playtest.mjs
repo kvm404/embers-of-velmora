@@ -280,6 +280,13 @@ const again = await card();
 check('E on the tablet reads it again', again.shown && again.reads === loreBefore.reads + 1, JSON.stringify(again));
 await page.keyboard.press('e');
 await wait(300);
+// A card left up when the player dies must not survive the respawn (and swallow E).
+await S(() => window.__game.ctx.events.emit('lore:found', { id: 'test', title: 'Test', text: 'Dies with you.' }));
+await wait(100);
+await S(() => window.__game.ctx.events.emit('player:hurt', { amount: 999, source: 'test' }));
+await wait(4500);
+const reborn = await S(() => ({ alive: window.__game.ctx.state.player.alive, card: !!document.querySelector('.tb-lore.show'), claim: window.__game.ctx.state.loreOpen }));
+check('a lore card does not survive death and respawn', reborn.alive && !reborn.card && !reborn.claim, JSON.stringify(reborn));
 
 // ── 7. Collect the three shards ─────────────────────────────────────────────
 for (const id of ['temple', 'cave', 'lighthouse']) {
