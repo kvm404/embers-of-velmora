@@ -2,8 +2,20 @@ import './ui/base.css';
 import { Game } from './core/Game';
 import { registerSystems } from './systems';
 import { migrateLegacyStorage } from './core/legacyStorage';
+import { AUTHOR, AUTHOR_URL, AUTHOR_X, CREDIT_NOTICE, GAME } from './credits';
+
+/** Greeting for anyone who opens DevTools. */
+function signConsole(): void {
+  console.log(
+    `%c${GAME}%c\nby ${AUTHOR} · @${AUTHOR_X} · ${AUTHOR_URL}`,
+    'font: 600 20px Georgia, serif; color: #e8a04a',
+    'font: 13px system-ui, sans-serif; color: inherit',
+  );
+  console.log(CREDIT_NOTICE.join('\n'));
+}
 
 async function boot(): Promise<void> {
+  signConsole();
   migrateLegacyStorage();
   const app = document.getElementById('app')!;
   const ui = document.getElementById('ui')!;

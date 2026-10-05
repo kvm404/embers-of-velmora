@@ -1,0 +1,17 @@
+/**
+ * Author credit, the single source for every place the game names its maker:
+ * the title footer and win credits (ui/Menus), the console greeting (main),
+ * and the notice stamped on top of every built JS file (vite.config).
+ */
+export const AUTHOR = 'Kumar Vaibhav';
+export const AUTHOR_X = 'krvaibhavm';
+export const AUTHOR_URL = `https://x.com/${AUTHOR_X}`;
+export const GAME = 'Embers of Velmora';
+export const SITE = 'https://velmora.krvaibhav.dev';
+
+/** Kept by copies of the code: the MIT license requires this notice in them. */
+export const CREDIT_NOTICE = [
+  `${GAME}, created by ${AUTHOR} (@${AUTHOR_X} on X, ${AUTHOR_URL}).`,
+  `Original: ${SITE}`,
+  `Copyright (c) 2026 ${AUTHOR}. MIT License: keep this notice in all copies.`,
+];
