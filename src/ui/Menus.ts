@@ -652,11 +652,12 @@ export class Menus implements System {
         <dl class="tb-stats"></dl>
         <div class="tb-credits">
           <p class="tb-credits-title">Embers of Velmora</p>
-          <p class="tb-credits-label">A game by</p>
-          <p class="tb-credits-name">${AUTHOR}</p>
-          <p class="tb-credit-links">${authorLinks()}</p>
-          <p class="tb-credits-built">Built with Three.js</p>
-          <p class="tb-thanks">Thanks for playing</p>
+          <dl class="tb-credit-rows">
+            <dt>Created by</dt><dd>${AUTHOR}</dd>
+            <dt>Follow</dt><dd class="tb-credit-links">${authorLinks()}</dd>
+            <dt>Built with</dt><dd>Three.js</dd>
+          </dl>
+          <p class="tb-thanks"><span>Thanks for playing</span></p>
         </div>
         <div class="tb-win-actions">
           <button type="button" class="tb-btn" data-act="again">Play again</button>
