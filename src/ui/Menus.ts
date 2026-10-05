@@ -9,6 +9,7 @@ import { readSave } from '../core/legacyStorage';
 import { brandIcon, glyph, sunOrnament } from './icons';
 import { getModals, type Modals } from './Modals';
 import { commitSettings, loadSettings } from './settings';
+import { AUTHOR, AUTHOR_URL, AUTHOR_X } from '../credits';
 
 /** Optional API implemented by gameplay's save system. Every call is guarded. */
 interface SaveApi extends System {
@@ -27,14 +28,11 @@ interface SaveApi extends System {
 
 const SAVE_KEY = 'velmora.save.v1';
 
-const AUTHOR = 'Kumar Vaibhav';
-const AUTHOR_X = 'krvaibhavm';
-
 /** Author link (X profile), shared by the title footer and the win credits. */
 function authorLinks(): string {
   const a = (href: string, label: string, inner: string) =>
     `<a class="tb-link" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="${label}">${inner}</a>`;
-  return a(`https://x.com/${AUTHOR_X}`, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`);
+  return a(AUTHOR_URL, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`);
 }
 
 /** Day recorded in the save file, read defensively (format owned by gameplay/Save). */

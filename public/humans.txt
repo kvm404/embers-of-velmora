@@ -1,0 +1,11 @@
+/* TEAM */
+Creator: Kumar Vaibhav
+X: @krvaibhavm (https://x.com/krvaibhavm)
+Original: https://velmora.krvaibhav.dev
+
+/* GAME */
+Embers of Velmora: a first-person survival adventure on the volcanic island of Velmora.
+Built with TypeScript, Three.js and Rapier. Everything is procedural.
+
+/* LICENSE */
+Copyright (c) 2026 Kumar Vaibhav. MIT License: keep this notice in all copies.
