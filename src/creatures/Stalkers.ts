@@ -431,15 +431,22 @@ export class Stalkers extends BeastSpecies<Stalker> {
   private readonly shore = { x: 0, z: 0 };
 
   /**
-   * Last dry spot on the straight line from (x, z) towards the wet point (tx, tz),
-   * written to `this.shore`. False when even the first step off is water.
+   * Last dry spot (to within half a metre) on the straight line from (x, z) towards
+   * the wet point (tx, tz), written to `this.shore`. False when (x, z) itself is wet.
    */
   private shoreToward(x: number, z: number, tx: number, tz: number): boolean {
-    for (let k = 0.8; k > 0.1; k -= 0.2) {
-      const sx = x + (tx - x) * k, sz = z + (tz - z) * k;
-      if (!this.env.habitat.isWater(sx, sz, SHORE_MARGIN)) { this.shore.x = sx; this.shore.z = sz; return true; }
+    const habitat = this.env.habitat;
+    if (habitat.isWater(x, z, SHORE_MARGIN)) return false;
+    // Bisect the dry→wet edge: `lo` stays dry, `hi` stays wet.
+    const len = Math.hypot(tx - x, tz - z);
+    let lo = 0, hi = 1;
+    while ((hi - lo) * len > 0.5) {
+      const k = (lo + hi) * 0.5;
+      if (habitat.isWater(x + (tx - x) * k, z + (tz - z) * k, SHORE_MARGIN)) hi = k; else lo = k;
     }
-    return false;
+    this.shore.x = x + (tx - x) * lo;
+    this.shore.z = z + (tz - z) * lo;
+    return true;
   }
 
   /** Closest lit campfire (far away sentinel when there are none). Returns a shared scratch object. */
