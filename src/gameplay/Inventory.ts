@@ -3,15 +3,19 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { GameContext, ItemStack } from '../core/Game';
 import type { System } from '../core/System';
 import { Groups, interactionGroups } from '../core/Physics';
-import { ITEMS, type ItemId } from './Items';
+import { ITEMS, TOOL_WEAR, type ItemId } from './Items';
 import { disposeModel, itemModel } from './Models';
 
 export const SLOT_COUNT = 24;
 export const HOTBAR = 6;
 
+/** A worn tool's strike count and durability, carried through drops and saves. */
+type Wear = Pick<ItemStack, 'strikes' | 'durability'>;
+
 interface Drop {
   item: ItemId;
   count: number;
+  wear?: Wear;
   mesh: THREE.Object3D;
   collider: RAPIER.Collider;
 }
@@ -19,7 +23,7 @@ interface Drop {
 interface InventorySave {
   slots: Array<ItemStack | null>;
   selected: number;
-  drops: Array<{ item: ItemId; count: number; x: number; y: number; z: number }>;
+  drops: Array<{ item: ItemId; count: number; x: number; y: number; z: number } & Wear>;
 }
 
 /**
@@ -27,6 +31,7 @@ interface InventorySave {
  * Handles pickups (`inventory:add`), UI requests (`ui:*Slot`), hotbar keys and
  * wheel, and keeps `state.player.equipped` in sync with the selected slot.
  * Items that don't fit, or that the player drops, become world pickups.
+ * Also wears tools down on `tool:strike` and breaks them when they run out.
  */
 export class Inventory implements System {
   readonly name = 'inventory';
@@ -42,6 +47,7 @@ export class Inventory implements System {
     ev.on('ui:moveSlot', ({ from, to }) => this.move(from, to));
     ev.on('ui:useSlot', ({ index }) => this.use(index));
     ev.on('ui:dropSlot', ({ index }) => this.drop(index));
+    ev.on('tool:strike', ({ item, hardness }) => this.wear(item, hardness));
     this.syncEquipped(true);
   }
 
@@ -84,7 +90,7 @@ export class Inventory implements System {
    * Adds items: tops up existing stacks, then fills empty slots (hotbar first).
    * Overflow is dropped at the player's feet. Returns the number that didn't fit.
    */
-  add(item: ItemId, count: number, opts: { silent?: boolean; dropOverflow?: boolean } = {}): number {
+  add(item: ItemId, count: number, opts: { silent?: boolean; dropOverflow?: boolean; wear?: Wear } = {}): number {
     if (!ITEMS[item] || count <= 0) return 0;
     const max = ITEMS[item].stack;
     let left = count;
@@ -100,7 +106,7 @@ export class Inventory implements System {
     for (let i = 0; i < SLOT_COUNT && left > 0; i++) {
       if (!slots[i]) {
         const k = Math.min(left, max);
-        slots[i] = { item, count: k };
+        slots[i] = { item, count: k, ...opts.wear };
         left -= k;
       }
     }
@@ -108,7 +114,7 @@ export class Inventory implements System {
     if (added > 0 && !opts.silent) this.ctx.events.emit('item:pickup', { item, count: added });
     if (left > 0) {
       if (opts.dropOverflow !== false) {
-        this.spawnDrop(item, left);
+        this.spawnDrop(item, left, undefined, opts.wear);
         this.ctx.events.emit('toast', { text: `Inventory full. ${ITEMS[item].name} x${left} dropped at your feet.`, kind: 'warn' });
       } else {
         this.ctx.events.emit('toast', { text: 'Inventory full.', kind: 'warn' });
@@ -228,12 +234,12 @@ export class Inventory implements System {
     const n = Math.min(count ?? s.count, s.count);
     s.count -= n;
     if (s.count <= 0) this.slots[index] = null;
-    const d = this.spawnDrop(s.item, n);
+    const d = this.spawnDrop(s.item, n, undefined, wearOf(s));
     this.ctx.events.emit('item:dropped', { item: s.item, count: n, position: d.mesh.position });
     this.changed();
   }
 
-  private spawnDrop(item: ItemId, count: number, at?: { x: number; y: number; z: number }): Drop {
+  private spawnDrop(item: ItemId, count: number, at?: { x: number; y: number; z: number }, wear?: Wear): Drop {
     const { state, world, physics, scene, targets } = this.ctx;
     const p = state.player;
     let x: number, z: number;
@@ -256,7 +262,7 @@ export class Inventory implements System {
       R.ColliderDesc.ball(0.35).setSensor(true).setTranslation(x, y + 0.2, z)
         .setCollisionGroups(interactionGroups(Groups.TRIGGER, Groups.PLAYER)),
     );
-    const drop: Drop = { item, count, mesh, collider };
+    const drop: Drop = { item, count, wear, mesh, collider };
     const label = () => (drop.count > 1 ? `${ITEMS[item].name} x${drop.count}` : ITEMS[item].name);
     targets.register(collider, {
       kind: 'pickup',
@@ -265,13 +271,39 @@ export class Inventory implements System {
       position: mesh.position,
       interactLabel: 'Pick up',
       interact: () => {
-        const left = this.add(item, drop.count, { dropOverflow: false });
+        const left = this.add(item, drop.count, { dropOverflow: false, wear: drop.wear });
         if (left <= 0) this.removeDrop(drop);
         else drop.count = left;
       },
     });
     this.drops.push(drop);
     return drop;
+  }
+
+  // ── tool wear ─────────────────────────────────────────────────────────────
+  /** One blow with `item`: free during the grace strikes, then durability drops by surface hardness. */
+  private wear(item: ItemId, hardness: number): void {
+    const max = ITEMS[item]?.durability;
+    if (!max) return;
+    const sel = this.slots[this.selected];
+    const index = sel?.item === item ? this.selected : this.indexOf(item);
+    const s = this.slots[index];
+    if (!s) return;
+    s.strikes = (s.strikes ?? 0) + 1;
+    if (s.strikes <= TOOL_WEAR.graceStrikes) return;
+    const before = s.durability ?? max;
+    const after = Math.max(0, before - TOOL_WEAR.perStrike * hardness);
+    s.durability = after;
+    const { events } = this.ctx;
+    const name = ITEMS[item].name;
+    if (after <= 0) {
+      this.slots[index] = null;
+      events.emit('tool:broken', { item });
+      events.emit('toast', { text: `Your ${name} broke. Craft a new one (Tab).`, kind: 'bad' });
+    } else if (before > max * TOOL_WEAR.warnAt && after <= max * TOOL_WEAR.warnAt) {
+      events.emit('toast', { text: `Your ${name} is badly worn. Rock dulls it fastest.`, kind: 'warn' });
+    }
+    this.changed();
   }
 
   private removeDrop(d: Drop): void {
@@ -315,9 +347,9 @@ export class Inventory implements System {
   // ── persistence ───────────────────────────────────────────────────────────
   save(): InventorySave {
     return {
-      slots: this.slots.map((s) => (s ? { item: s.item, count: s.count } : null)),
+      slots: this.slots.map((s) => (s ? { item: s.item, count: s.count, ...wearOf(s) } : null)),
       selected: this.selected,
-      drops: this.drops.map((d) => ({ item: d.item, count: d.count, x: d.mesh.position.x, y: d.mesh.position.y - 0.06, z: d.mesh.position.z })),
+      drops: this.drops.map((d) => ({ item: d.item, count: d.count, ...d.wear, x: d.mesh.position.x, y: d.mesh.position.y - 0.06, z: d.mesh.position.z })),
     };
   }
 
@@ -328,11 +360,20 @@ export class Inventory implements System {
     const isItem = (v: unknown): v is ItemId => typeof v === 'string' && Object.hasOwn(ITEMS, v);
     /** Whole count clamped to the item's stack size, or 0 when unusable. */
     const count = (item: ItemId, v: unknown) => (ok(v) ? Math.min(Math.floor(v), ITEMS[item].stack) : 0);
+    /** Saved wear, clamped to the item's durability; dropped for items that don't wear. */
+    const wear = (item: ItemId, w: Wear): Wear | undefined => {
+      const max = ITEMS[item].durability;
+      if (!max) return undefined;
+      const out: Wear = {};
+      if (ok(w.strikes)) out.strikes = Math.max(0, Math.floor(w.strikes));
+      if (ok(w.durability)) out.durability = Math.max(0.01, Math.min(max, w.durability));
+      return out;
+    };
     if (Array.isArray(d.slots)) {
       for (let i = 0; i < SLOT_COUNT; i++) {
         const s = d.slots[i] as Partial<ItemStack> | null | undefined;
         const n = s && isItem(s.item) ? count(s.item, s.count) : 0;
-        this.slots[i] = s && isItem(s.item) && n >= 1 ? { item: s.item, count: n } : null;
+        this.slots[i] = s && isItem(s.item) && n >= 1 ? { item: s.item, count: n, ...wear(s.item, s) } : null;
       }
     }
     const sel = d.selected;
@@ -340,7 +381,7 @@ export class Inventory implements System {
     for (const dr of Array.isArray(d.drops) ? d.drops : []) {
       if (!dr || !isItem(dr.item) || !ok(dr.x) || !ok(dr.y) || !ok(dr.z)) continue;
       const n = count(dr.item, dr.count);
-      if (n >= 1) this.spawnDrop(dr.item, n, dr);
+      if (n >= 1) this.spawnDrop(dr.item, n, dr, wear(dr.item, dr));
     }
     this.changed();
   }
@@ -355,4 +396,10 @@ export class Inventory implements System {
     this.slots.fill(null);
     for (const d of [...this.drops]) this.removeDrop(d);
   }
+}
+
+/** The wear fields of a stack, or undefined for an unworn one. */
+function wearOf(s: ItemStack): Wear | undefined {
+  if (s.strikes === undefined && s.durability === undefined) return undefined;
+  return { strikes: s.strikes, durability: s.durability };
 }

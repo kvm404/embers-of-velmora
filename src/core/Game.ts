@@ -9,7 +9,13 @@ import type { WorldQuery } from '../world/types';
 import type { ItemId } from '../gameplay/Items';
 import { Targets } from './Targets';
 
-export interface ItemStack { item: ItemId; count: number }
+export interface ItemStack {
+  item: ItemId;
+  count: number;
+  /** Tools only (stack 1): blows landed so far and durability left. Absent = brand new. */
+  strikes?: number;
+  durability?: number;
+}
 
 export interface Settings {
   master: number; // 0..1

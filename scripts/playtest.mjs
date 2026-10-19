@@ -7,7 +7,9 @@
  * Drives the real systems through page.evaluate plus real key/mouse input:
  * opens the crate, crafts an axe, places a campfire, checks survival drain,
  * dies and respawns, reads the tablet, collects the shards, paddles a raft,
- * saves/loads, lights the beacon and waits for the win. Saves screenshots of
+ * saves/loads, wears an axe down until it breaks, lights the beacon, first stays
+ * behind when the ship comes (it must leave for good), then boards on a fresh
+ * beacon and waits for the win. Saves screenshots of
  * the view model, a campfire at night, a shard and the beacon. Exits 1 on any
  * failed check or page/console error.
  */
@@ -585,12 +587,35 @@ check('corrupt save loads without NaN in player, clock, weather or survival', co
 check('corrupt inventory keeps only valid, clamped stacks', corrupt.slots === 'wood:50,flint:2' && corrupt.selected === 5 && corrupt.fires === 0, `${corrupt.slots} sel ${corrupt.selected}`);
 check('corrupt respawn point falls back to spawn', Number.isFinite(corrupt.respawn.x) && Number.isFinite(corrupt.respawn.z), JSON.stringify(corrupt.respawn));
 
-// ── 10. Light the Beacon → rescue ship → win ────────────────────────────────
+// ── 9c. Tool wear: 16 free strikes, then wear by surface hardness, then it breaks ──
+const wear = await S(() => {
+  const ctx = window.__game.ctx;
+  const inv = ctx.get('inventory');
+  inv.reset();
+  inv.add('stone_axe', 1, { silent: true });
+  const slot = () => ctx.state.inventory.slots[inv.indexOf('stone_axe')];
+  const hit = (hardness) => ctx.events.emit('tool:strike', { item: 'stone_axe', hardness });
+  for (let i = 0; i < 16; i++) hit(2.8);
+  const afterGrace = slot()?.durability;
+  hit(0.35);
+  const soft = 100 - slot().durability;
+  const before = slot().durability;
+  hit(2.8);
+  const hard = before - slot().durability;
+  let n = 0;
+  while (inv.indexOf('stone_axe') >= 0 && n < 500) { hit(2.8); n++; }
+  return { afterGrace, soft, hard, broke: inv.indexOf('stone_axe') < 0, n };
+});
+check('axe takes no wear for 16 strikes', wear.afterGrace === undefined, JSON.stringify(wear));
+check('rock wears the axe faster than soft ground', wear.hard > wear.soft * 5, JSON.stringify(wear));
+check('worn-out axe breaks', wear.broke && wear.n > 10, JSON.stringify(wear));
+
+// ── 10. Light the Beacon → rescue ship → stay (ship leaves) / board (win) ──
 await page.evaluate(() => {
   const g = window.__game;
   const ctx = g.ctx;
   window.__log = [];
-  for (const t of ['beacon:lit', 'rescue:ship', 'game:win', 'quest:completed']) ctx.events.on(t, (p) => window.__log.push({ type: t, p }));
+  for (const t of ['beacon:lit', 'rescue:ship', 'rescue:offer', 'game:win', 'quest:completed']) ctx.events.on(t, (p) => window.__log.push({ type: t, p }));
   const q = ctx.get('quests');
   for (const s of q.shards) q.collectShard(s);
 });
@@ -622,9 +647,36 @@ await page.evaluate(() => {
 });
 await wait(3500);
 await shot('beacon');
-await page.waitForFunction(() => window.__log.some((e) => e.type === 'game:win'), null, { timeout: 30000 }).catch(() => {});
-const end = await S(() => ({ ship: window.__log.some((e) => e.type === 'rescue:ship'), win: window.__log.some((e) => e.type === 'game:win'), q: window.__game.ctx.state.quest.id }));
-check('rescue ship then game:win', end.ship && end.win && end.q === 'rescued', JSON.stringify(end));
+await page.waitForFunction(() => window.__log.some((e) => e.type === 'rescue:offer'), null, { timeout: 30000 }).catch(() => {});
+check('rescue ship then board-or-stay choice', await S(() => window.__log.some((e) => e.type === 'rescue:ship') && !!document.querySelector('.tb-choice.show')));
+await wait(2500); // let the buttons rise in
+await shot('rescue-choice');
+await page.click('.tb-choice [data-act="stay"]');
+await wait(500);
+const stayed = await S(() => ({ q: window.__game.ctx.state.quest.id, win: window.__log.some((e) => e.type === 'game:win'), open: !!document.querySelector('.tb-choice.show') }));
+check('staying keeps the run going on "another route"', stayed.q === 'another_route' && !stayed.win && !stayed.open, JSON.stringify(stayed));
+const restored = await S(() => {
+  const g = window.__game;
+  const q = g.ctx.get('quests');
+  q.load(q.save());
+  return { q: g.ctx.state.quest.id, saved: q.save().declined };
+});
+check('staying behind survives save/load', restored.q === 'another_route' && restored.saved === true, JSON.stringify(restored));
+
+// Fresh beacon run, this time boarding.
+await page.evaluate(() => {
+  const ctx = window.__game.ctx;
+  const q = ctx.get('quests');
+  q.load({ stage: 4, crateOpened: true, axe: true, campfire: true, tablets: ['ruins'], shards: ['temple', 'cave', 'lighthouse'], beaconLit: true, won: false, seen: [] });
+  window.__log = [];
+  for (const t of ['rescue:offer', 'game:win']) ctx.events.on(t, (p) => window.__log.push({ type: t, p }));
+});
+await page.waitForFunction(() => !!document.querySelector('.tb-choice.show'), null, { timeout: 30000 }).catch(() => {});
+await wait(2500); // let the buttons rise in
+await page.click('.tb-choice [data-act="board"]');
+await page.waitForFunction(() => window.__log.some((e) => e.type === 'game:win'), null, { timeout: 10000 }).catch(() => {});
+const end = await S(() => ({ win: window.__log.some((e) => e.type === 'game:win'), q: window.__game.ctx.state.quest.id, screen: !!document.querySelector('.tb-win.show:not(.tb-choice)') }));
+check('boarding ends the game on the win screen', end.win && end.q === 'rescued' && end.screen, JSON.stringify(end));
 
 await browser.close();
 server?.kill();

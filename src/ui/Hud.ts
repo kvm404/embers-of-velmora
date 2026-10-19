@@ -1,8 +1,8 @@
 import './styles/hud.css';
 import type { GameContext } from '../core/Game';
 import type { System } from '../core/System';
-import { ITEMS, type ItemId } from '../gameplay/Items';
-import { el, esc, setText, splitAction, toggle } from './dom';
+import { ITEMS, wearLeft, type ItemId } from '../gameplay/Items';
+import { el, esc, renderWear, setText, splitAction, toggle } from './dom';
 import { glyph, itemIconImg, preloadItemIcons } from './icons';
 import { getModals } from './Modals';
 
@@ -197,7 +197,7 @@ export class Hud implements System {
     for (let i = 0; i < 6; i++) {
       const s = el('button', 'tb-slot');
       s.type = 'button';
-      s.innerHTML = `<span class="key">${i + 1}</span><span class="icon"></span><span class="count"></span>`;
+      s.innerHTML = `<span class="key">${i + 1}</span><span class="icon"></span><span class="count"></span><span class="tb-wear"><i></i></span>`;
       s.addEventListener('click', () => this.ctx.events.emit('ui:selectSlot', { index: i }));
       hotbar.append(s);
       this.slots.push(s);
@@ -437,7 +437,7 @@ export class Hud implements System {
     let sig = '';
     for (let i = 0; i < 6; i++) {
       const s = inv.slots[i];
-      sig += s ? `${s.item}:${s.count},` : '-,';
+      sig += s ? `${s.item}:${s.count}:${s.durability ?? ''},` : '-,';
     }
     if (!force && sig === this.slotSig && inv.selected === this.selected) return;
     const changedSel = inv.selected !== this.selected;
@@ -453,6 +453,7 @@ export class Hud implements System {
         icon.innerHTML = s ? itemIconImg(s.item) : '';
       }
       setText(slot.querySelector<HTMLElement>('.count')!, s && s.count > 1 ? String(s.count) : '');
+      renderWear(slot, s ? wearLeft(s) : null);
       toggle(slot, 'sel', i === inv.selected);
       toggle(slot, 'empty', !s);
     }

@@ -5,7 +5,7 @@ import type { System } from '../core/System';
 import type { Target, HitMaterial } from '../core/Targets';
 import type { PlayerController } from '../player/PlayerController';
 import type { Particles } from '../fx/Particles';
-import { ITEMS, type ItemId } from './Items';
+import { HARDNESS, ITEMS, type ItemId } from './Items';
 import type { Inventory } from './Inventory';
 
 const RAY_LENGTH = 3.5;
@@ -225,10 +225,19 @@ export class Interaction implements System {
       // 'player:hit' first: audio and particles skip the target's own 'harvest:hit' for the same blow.
       events.emit('player:hit', { kind: t.kind, material: t.material, damage, position: point });
       t.hit(damage, tool ? item : null, point);
+      if (tool && item && t.material !== 'none') events.emit('tool:strike', { item, hardness: HARDNESS[t.material] });
     } else if (!t) {
       // Glancing off terrain or a plain collider.
       this.particles?.emit('dust', point, 4, { scale: 0.5 });
+      if (tool && item) events.emit('tool:strike', { item, hardness: this.groundHardness(point) });
     }
+  }
+
+  /** Hardness of whatever untargeted surface a swing hit: the terrain's material, else masonry. */
+  private groundHardness(p: { x: number; y: number; z: number }): number {
+    const { world } = this.ctx;
+    if (Math.abs(p.y - world.heightAt(p.x, p.z)) > 0.35) return HARDNESS.stone; // ruins, walls, cliffs
+    return HARDNESS[world.surfaceAt(p.x, p.z)];
   }
 
   /** Drink at water (and fill an empty flask if we have one). */

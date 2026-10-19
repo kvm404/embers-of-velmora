@@ -53,8 +53,12 @@ export interface GameEvents {
   'player:block': { source: string };
   /** Photo mode: HUD and first-person arms hidden. */
   'ui:hud': { visible: boolean };
-  /** "Keep exploring" after the rescue: leave the victory presentation. */
+  /** The player stayed on the island when the ship came: leave the rescue presentation (music, view model). */
   'game:explore': Record<string, never>;
+  /** The rescue ship has come in: ask the player to board or stay (Menus shows the choice). */
+  'rescue:offer': Record<string, never>;
+  /** The player's answer. Board ends the run ('game:win'); staying sends the ship away for good. Quests handles it. */
+  'rescue:choose': { board: boolean };
   /** Shove the player horizontally (m/s, decays quickly), e.g. a boar's tusk hit. PlayerController applies it. */
   'player:knockback': { x: number; y: number; z: number };
 
@@ -85,6 +89,10 @@ export interface GameEvents {
   'raft:board': { position: THREEVec };
   'raft:disembark': { position: THREEVec };
   'item:dropped': { item: ItemId; count: number; position: THREEVec };
+  /** A tool swing landed on something. `hardness` scales wear (see HARDNESS in gameplay/Items). Inventory applies it. */
+  'tool:strike': { item: ItemId; hardness: number };
+  /** A tool's durability ran out and it was removed from the inventory. */
+  'tool:broken': { item: ItemId };
   'shard:collected': { id: string; total: number; position: THREEVec };
   'beacon:lit': { position: THREEVec };
   'rescue:ship': { position: THREEVec };
