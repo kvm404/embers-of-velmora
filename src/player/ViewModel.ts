@@ -168,6 +168,8 @@ export class ViewModel implements System {
   // animation state
   private swing: { style: Style; t: number } | null = null;
   private hitPause = 0;
+  /** Out-of-stamina swing attempt: shift the grip, then shake the arm a few times. */
+  private tired: { t: number } | null = null;
   private use: { kind: 'eat' | 'drink'; t: number } | null = null;
   private equipT = 1; // 0..1 raise progress; <0 while lowering
   private equipLowering = false;
@@ -250,6 +252,7 @@ export class ViewModel implements System {
     const ev = ctx.events;
     ev.on('item:equipped', ({ item }) => this.onEquip(item));
     ev.on('player:swing', ({ item }) => this.startSwing(item));
+    ev.on('player:tired', () => { if (!this.swing && !this.use) this.tired = { t: 0 }; });
     ev.on('player:hit', () => {
       this.hitPause = 0.075;
       ctx.get<CameraRig>('cameraRig')?.addShake(0.12);
@@ -482,6 +485,7 @@ export class ViewModel implements System {
         this.equipLowering = false;
         this.use = null;
         this.swing = null;
+        this.tired = null;
         this.applyItem(this.pendingId);
       }
     } else if (this.equipT < 1) this.equipT = Math.min(1, this.equipT + adt / 0.24);
@@ -515,6 +519,21 @@ export class ViewModel implements System {
       if (this.hitPause > 0) this.hitPause -= adt;
       else this.swing.t += adt;
       if (!sampleKeys(SWINGS[this.swing.style], this.swing.t, pose)) this.swing = null;
+    }
+    // Tired: the tool sags and slides toward the middle as if changing grip, the arm shakes
+    // three times with a heave of the shoulders, then it is hauled back up.
+    if (this.tired) {
+      const u = (this.tired.t += adt);
+      const shift = u < 0.3 ? ease(u / 0.3, 'out') : u > 1.45 ? 1 - ease(Math.min(1, (u - 1.45) / 0.35), 'inout') : 1;
+      const shake = u > 0.35 && u < 1.45 ? Math.sin((u - 0.35) * Math.PI * 2 * 3 / 1.1) : 0; // 3 jerks
+      const decay = u > 0.35 ? 1 - (u - 0.35) / 1.4 : 1;
+      pose.px += -0.16 * shift + shake * 0.012;
+      pose.py += -0.13 * shift + Math.abs(shake) * 0.035 * decay;
+      pose.pz += 0.05 * shift;
+      pose.rx += 0.45 * shift - Math.abs(shake) * 0.12 * decay;
+      pose.rz += -0.25 * shift + shake * 0.16 * decay;
+      this.jolt = Math.max(this.jolt, Math.abs(shake) * 0.5 * decay);
+      if (u >= 1.8) this.tired = null;
     }
     // Eat / drink: bring to the mouth, chew/tilt, lower.
     if (this.use) {

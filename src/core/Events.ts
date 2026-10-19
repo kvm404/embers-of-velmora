@@ -18,6 +18,10 @@ export interface GameEvents {
   'player:died': { cause: string };
   'player:respawn': { position: THREEVec };
   'player:swing': { item: ItemId | null };
+  /** A swing was attempted with no stamina left: nothing lands, the arm just sags and shakes (ViewModel). */
+  'player:tired': { item: ItemId | null };
+  /** Stamina hit zero: no sprinting and no recovery for `seconds`, then it refills. */
+  'player:winded': { seconds: number };
   'player:eat': { item: ItemId };
   'player:drink': { amount: number };
 

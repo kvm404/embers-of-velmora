@@ -23,6 +23,7 @@ const STAMINA_JUMP = 8;
 const STAMINA_SWING = 7;
 const STAMINA_REGEN = 22;
 const STAMINA_DELAY = 0.7;
+const WINDED_SECONDS = 3;              // gasping pause after stamina hits zero: no sprint, no recovery
 const SPRINT_RECOVER = 0.25;           // fraction of max stamina needed to sprint again
 const OXYGEN_DRAIN = 100 / 22;         // ~22 s of breath
 const OXYGEN_REFILL = 35;
@@ -55,6 +56,8 @@ export class Survival implements System {
   /** Dev cheat: ignore all damage and drain. */
   god = false;
   private exhausted = false;
+  /** Seconds left of the gasping pause after stamina ran out. */
+  private winded = 0;
   private sinceDrain = 10;
   private respawnPoint: THREEVec | null = null;
   private respawnTimer = 0;
@@ -94,6 +97,7 @@ export class Survival implements System {
       s.thirst = Math.max(10, s.thirst - hours * 2.2);
       s.health = Math.min(s.maxHealth, s.health + hours * 5);
       s.stamina = s.maxStamina;
+      this.winded = 0;
     });
     ev.on('respawn:set', ({ position, source }) => {
       this.respawnPoint = source === 'spawn' ? null : { x: position.x, y: position.y, z: position.z };
@@ -215,6 +219,7 @@ export class Survival implements System {
     s.stamina = s.maxStamina;
     s.oxygen = s.maxOxygen;
     this.exhausted = false;
+    this.winded = 0;
     this.dot.clear();
     state.player.alive = true;
     state.player.inWater = false;
@@ -271,10 +276,11 @@ export class Survival implements System {
         events.emit('toast', { text: 'The open sea is too far to swim. Turn back, or build a raft.', kind: 'warn' });
       }
     }
+    this.winded = Math.max(0, this.winded - dt);
     if (drain > 0) this.drainStamina(drain * dt);
     else {
       this.sinceDrain += dt;
-      if (this.sinceDrain > STAMINA_DELAY) {
+      if (this.sinceDrain > STAMINA_DELAY && this.winded <= 0) {
         const starving = s.hunger < 15 || s.thirst < 15 ? 0.5 : 1;
         const rate = (p.inWater ? STAMINA_REGEN * 0.4 : STAMINA_REGEN) * starving;
         s.stamina = Math.min(s.maxStamina, s.stamina + rate * dt);
@@ -282,6 +288,8 @@ export class Survival implements System {
     }
     if (s.stamina <= 0.5 && !this.exhausted) {
       this.exhausted = true;
+      this.winded = WINDED_SECONDS;
+      events.emit('player:winded', { seconds: WINDED_SECONDS });
     } else if (this.exhausted && s.stamina >= s.maxStamina * SPRINT_RECOVER) {
       this.exhausted = false;
     }
@@ -345,7 +353,7 @@ export class Survival implements System {
 
   reset(): void {
     const s = this.ctx.state.survival;
-    s.health = s.maxHealth; s.hunger = 100; s.thirst = 100; s.stamina = s.maxStamina; s.oxygen = s.maxOxygen;
+    s.health = s.maxHealth; s.hunger = 100; s.thirst = 100; s.stamina = s.maxStamina; s.oxygen = s.maxOxygen; this.winded = 0;
     this.respawnPoint = null;
     this.respawnTimer = 0;
     this.exhausted = false;
