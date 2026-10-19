@@ -3,6 +3,7 @@ import { GpuGuard } from './core/GpuGuard';
 import { Terrain } from './world/Terrain';
 import { Props } from './world/Props';
 import { Vegetation } from './world/Vegetation';
+import { Murals } from './world/Murals';
 import { Sky } from './world/Sky';
 import { Water } from './world/Water';
 import { Weather } from './world/Weather';
@@ -44,6 +45,7 @@ export function registerSystems(game: Game): void {
   game.add(new Terrain());
   game.add(new Props());
   game.add(new Vegetation());
+  game.add(new Murals());
   game.add(new Sky());
   game.add(new Water());
   game.add(new Weather());
