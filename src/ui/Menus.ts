@@ -334,12 +334,13 @@ export class Menus implements System {
            <div class="tb-intro-day">Day ${day}</div>
            <p class="l1">The storm is gone.</p>
            <p class="l2">So is the ship.</p>
+           <p class="l3">Mother\u2019s compass is still pointing at the mountain.</p>
          </div>`
       : `<div class="tb-intro-card short"><div class="tb-intro-day">Day ${day}</div></div>`;
     this.intro.className = `tb-intro ${full ? 'full' : 'short'}`;
     void this.intro.offsetWidth;
     this.intro.classList.add('play');
-    const total = full ? 7600 : 2600;
+    const total = full ? 10400 : 2600;
     window.clearTimeout(this.introTimer);
     this.introTimer = window.setTimeout(() => this.stopIntro(), total);
   }

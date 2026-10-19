@@ -27,11 +27,15 @@ const STAGES: Array<{ id: StageId; title: string }> = [
 type ShardId = 'temple' | 'cave' | 'lighthouse';
 const SHARD_NAMES: Record<ShardId, string> = { temple: 'Jungle Temple', cave: 'Waterfall Cave', lighthouse: 'Lighthouse Rock' };
 
-type TabletId = 'shipwreck' | 'ruins' | 'temple';
+type TabletId = 'shipwreck' | 'shipwreck2' | 'ruins' | 'temple';
 export const LORE: Record<TabletId, { title: string; text: string }> = {
   shipwreck: {
     title: 'The Reef Stone',
     text: 'Carved where the reef bares its teeth, in the old Velmoran hand: "Sailor, the island keeps what the sea gives it. Wake the fire on the mountain, and it may yet let you go."',
+  },
+  shipwreck2: {
+    title: 'The Reef Stone, Second Face',
+    text: 'Round the back of the stone, in a hurried hand: "Three hundred sunrises we fed the light, and it fed us. Whoever you are, you walked out of the sea alone. That means the island has already chosen you. It is not a kindness."',
   },
   ruins: {
     title: 'The Old Stones',
@@ -40,6 +44,22 @@ export const LORE: Record<TabletId, { title: string; text: string }> = {
   temple: {
     title: 'Temple of Roots',
     text: 'Here the sun fell. In the first days a burning stone came down out of the sky and would not cool, and around it we raised this temple. By day the stone drank the light; by night it gave it back. The priests learned to carry its fire up the mountain, and so the Beacon was born. The jungle drank our city in a single lifetime. The priests stayed until the last lamp went out, singing so the shard would not be alone in the dark. If you hear humming in the stone, it is only the sun, waiting.',
+  },
+};
+
+/** Wren's private log: Act 1. Each is written once, when its trigger fires. */
+const LOG: Record<string, { title: string; text: string }> = {
+  compass: {
+    title: 'The compass',
+    text: 'It does not point north. It never did, not since Mother gave it to me. It points at the mountain, and the brass is warm, as if someone were holding the other end. It is why I asked the Marrow Lark to chart the Silent Reach, where ships have been vanishing for two hundred years.',
+  },
+  logbook: {
+    title: 'Mother\u2019s page',
+    text: 'Found in the crate, folded small, in Mother\u2019s hand. "Marit Calloway, navigator, Sable Heron. If anyone finds this: the light is real. It shows on the dark of the moon, west of the Reach, and ships that follow it do not wreck. They are answered. I mean to be answered." The date is nineteen years ago. I was six.',
+  },
+  night: {
+    title: 'First night',
+    text: 'They do not rush the fire. They come to the edge of the light, and watch, and withdraw, and come again, in a pattern like a patrol. They are not hunting me. They are guarding something, and I am standing in it.',
   },
 };
 
@@ -125,6 +145,7 @@ export class Quests implements System {
   };
   private ship: THREE.Group | null = null;
   private won = false;
+  private compassTimer = 0;
   /** The board-or-stay choice is on screen (not saved: a reload asks again). */
   private offered = false;
   private declined = false;
@@ -148,7 +169,7 @@ export class Quests implements System {
       if (item === 'rain_catcher') this.tip('catcherCraft', 'Place the rain catcher in the open. When it rains, drink from it or fill your flask with E.');
     });
     ev.on('weather:changed', ({ raining }) => {
-      if (raining && this.ctx.state.started) this.tip('rain', 'Rain! A rain catcher (Tab → crafting) collects fresh water while it pours.');
+      if (raining && this.ctx.state.started) this.tip('rain', 'It is raining. A rain catcher (Tab → crafting) collects fresh water while it pours.');
     });
     ev.on('inventory:changed', () => {
       const inv = this.inv;
@@ -158,8 +179,13 @@ export class Quests implements System {
       if (item === 'campfire') { this.builtFire = true; this.refresh(); this.tip('fire', 'A campfire heals you, cooks food (E) and becomes your respawn point.', 'good'); }
       if (item === 'shelter') this.tip('shelter', 'Sleep in the shelter at night (E) to skip to dawn. It also sets your respawn point.');
     });
+    ev.on('creature:alert', ({ kind }) => {
+      if (kind === 'stalker' && this.ctx.state.started && this.ctx.state.time.day <= 3) this.log('night');
+    });
     ev.on('game:start', () => {
       if (this.stage === 0 && !this.crateOpened) {
+        window.clearTimeout(this.compassTimer);
+        this.compassTimer = window.setTimeout(() => { if (this.ctx.state.started) this.log('compass'); }, 9000);
         this.tip('intro', 'You wash up on Velmora. Search the shipwreck down the beach for supplies.', 'info', 1.5);
         this.tip('move', 'WASD to move, Shift to sprint, Space to jump. Follow the compass marker.', 'info', 7);
       }
@@ -197,6 +223,13 @@ export class Quests implements System {
     if (this.seen.has(id) && !repeat) return;
     this.seen.add(id);
     this.tipQueue.push({ t: delay, id, text, kind });
+  }
+
+  /** A line in Wren's log, written once. */
+  private log(id: keyof typeof LOG): void {
+    if (this.seen.has(`log:${id}`)) return;
+    this.seen.add(`log:${id}`);
+    this.ctx.events.emit('log:entry', { id, ...LOG[id] });
   }
 
   // ── placement helpers ─────────────────────────────────────────────────────
@@ -264,7 +297,8 @@ export class Quests implements System {
     events.emit('inventory:add', { item: 'flint', count: 1 });
     events.emit('inventory:add', { item: 'water_flask', count: 1 });
     events.emit('inventory:add', { item: 'berries', count: 2 });
-    events.emit('toast', { text: 'Supplies from the ship: fiber, flint, an empty flask and a handful of berries.', kind: 'good' });
+    events.emit('toast', { text: 'Supplies from the Marrow Lark: fiber, flint, an empty flask, a handful of berries, and a folded page in your mother\'s hand (J).', kind: 'good' });
+    this.log('logbook');
     this.tip('craft', 'Press Tab to open crafting. A Stone Axe needs 2 Wood, 2 Stone and 2 Fiber.', 'info', 3.5);
     this.refresh();
   }
@@ -276,16 +310,17 @@ export class Quests implements System {
       ['ruins', 'tabletRuins', 'ruins', [0, 9]],
       ['temple', 'tabletTemple', 'temple', [-9, 15]],
       ['shipwreck', 'tabletShipwreck', 'shipwreck', [0, 0]],
+      ['shipwreck2', 'tabletShipwreck2', 'shipwreck', [0, 0]],
     ];
     let seed = 3;
     for (const [id, key, fallback, off] of spots) {
       let pos: THREE.Vector3;
       const exact = this.lm(key);
       if (exact) pos = new THREE.Vector3(exact.x, this.ground(exact.x, exact.z), exact.z);
-      else if (id === 'shipwreck') {
+      else if (id === 'shipwreck' || id === 'shipwreck2') {
         // Up the beach from the wreck, beside the crate.
         const c = this.crate.group.position;
-        const side = new THREE.Vector3(-(c.z), 0, c.x).normalize().multiplyScalar(4.5);
+        const side = new THREE.Vector3(-(c.z), 0, c.x).normalize().multiplyScalar(id === 'shipwreck' ? 4.5 : -6);
         pos = new THREE.Vector3(c.x + side.x, 0, c.z + side.z);
         pos.y = this.ground(pos.x, pos.z);
       } else {
@@ -830,6 +865,7 @@ export class Quests implements System {
     this.builtFire = false;
     this.tabletsRead.clear();
     this.seen.clear();
+    window.clearTimeout(this.compassTimer);
     this.tipQueue.length = 0;
     this.playTime = 0;
     this.won = false;

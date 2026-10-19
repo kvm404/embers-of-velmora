@@ -497,6 +497,10 @@ export class Landmarks {
     let t = V(W.x, 0, W.z).addScaledVector(land, 8).addScaledVector(side, -6);
     for (let k = 0; k < 20 && this.gen.heightAt(t.x, t.z) < 1.2; k++) t = t.addScaledVector(land, 1);
     this.out.anchors.tabletShipwreck = { x: t.x, y: this.gen.heightAt(t.x, t.z), z: t.z };
+    // The Reef Stone's second face: further up the beach and clear of the scattered debris (land 4..10).
+    let t2 = V(W.x, 0, W.z).addScaledVector(land, 13).addScaledVector(side, 5);
+    for (let k = 0; k < 20 && this.gen.heightAt(t2.x, t2.z) < 1.2; k++) t2 = t2.addScaledVector(land, 1);
+    this.out.anchors.tabletShipwreck2 = { x: t2.x, y: this.gen.heightAt(t2.x, t2.z), z: t2.z };
     this.blockers.add(origin.x, origin.z, 12);
     this.blockers.add(mastA.x, mastA.z, 3);
     this.blockers.add(mastB.x, mastB.z, 3);

@@ -31,6 +31,8 @@ export interface GameEvents {
   'quest:updated': { id: string; title: string; objective: string };
   'quest:completed': { id: string; title: string };
   'lore:found': { id: string; title: string; text: string };
+  /** A private line in the player's own log (Journal > Log). Quiet: no card, no stinger. */
+  'log:entry': { id: string; title: string; text: string };
   'toast': { text: string; kind?: 'info' | 'good' | 'warn' | 'bad' };
 
   // world
