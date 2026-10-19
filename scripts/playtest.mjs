@@ -300,6 +300,8 @@ for (const id of ['temple', 'cave', 'lighthouse']) {
   await wait(300);
   const got = await S(() => window.__t.events('shard:collected').length);
   check(`shard ${id} collected`, got === ['temple', 'cave', 'lighthouse'].indexOf(id) + 1, `${sp.label} / ${sp.action} @ ${sp.feet}`);
+  // Each shard shows a memory card; E would close it instead of taking the next shard.
+  if (await S(() => window.__game.ctx.state.loreOpen)) { await page.keyboard.press('e'); await wait(300); }
 }
 const shards = await S(() => ({ n: window.__t.count('sun_shard'), q: window.__game.ctx.state.quest.shards, id: window.__game.ctx.state.quest.id }));
 check('all three Sun Shards collected', shards.n === 3 && shards.q === 3 && shards.id === 'light_beacon', JSON.stringify(shards));
@@ -618,6 +620,8 @@ await page.evaluate(() => {
   for (const t of ['beacon:lit', 'rescue:ship', 'rescue:offer', 'game:win', 'quest:completed']) ctx.events.on(t, (p) => window.__log.push({ type: t, p }));
   const q = ctx.get('quests');
   for (const s of q.shards) q.collectShard(s);
+  // The wear test above reset the pack, which dropped the shards the player was carrying.
+  ctx.get('inventory').add('sun_shard', 3 - ctx.get('inventory').count('sun_shard'), { silent: true });
 });
 await wait(300);
 await page.evaluate(() => {
@@ -633,6 +637,8 @@ await page.evaluate(() => {
 await wait(500);
 const bprompt = await S(() => ({ ...window.__game.ctx.state.interaction }));
 check('beacon prompt', /Place Sun Shards/.test(bprompt.action ?? ''), `${bprompt.label} / ${bprompt.action}`);
+// A leftover lore card would swallow this E press (it closes the card instead).
+if (await S(() => window.__game.ctx.state.loreOpen)) { await page.keyboard.press('e'); await wait(300); }
 await page.keyboard.press('e');
 await wait(1000);
 check('beacon:lit fired', (await S(() => window.__log.filter((e) => e.type === 'beacon:lit').length)) === 1);
