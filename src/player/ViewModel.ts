@@ -252,7 +252,8 @@ export class ViewModel implements System {
     const ev = ctx.events;
     ev.on('item:equipped', ({ item }) => this.onEquip(item));
     ev.on('player:swing', ({ item }) => this.startSwing(item));
-    ev.on('player:tired', () => { if (!this.swing && !this.use) this.tired = { t: 0 }; });
+    // Layers on top of a swing still recovering (hit-pause can stretch it past the cooldown).
+    ev.on('player:tired', () => { if (!this.use) this.tired = { t: 0 }; });
     ev.on('player:hit', () => {
       this.hitPause = 0.075;
       ctx.get<CameraRig>('cameraRig')?.addShake(0.12);

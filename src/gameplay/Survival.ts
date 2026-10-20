@@ -24,6 +24,7 @@ const STAMINA_SWING = 7;
 const STAMINA_REGEN = 22;
 const STAMINA_DELAY = 0.7;
 const WINDED_SECONDS = 3;              // gasping pause after stamina hits zero: no sprint, no recovery
+const WINDED_REARM = 5;                // stamina needed before emptying it again winds the player again
 const SPRINT_RECOVER = 0.25;           // fraction of max stamina needed to sprint again
 const OXYGEN_DRAIN = 100 / 22;         // ~22 s of breath
 const OXYGEN_REFILL = 35;
@@ -56,6 +57,8 @@ export class Survival implements System {
   /** Dev cheat: ignore all damage and drain. */
   god = false;
   private exhausted = false;
+  /** Stamina is at zero and the winded pause has fired; re-arms once some stamina is back. */
+  private depleted = false;
   /** Seconds left of the gasping pause after stamina ran out. */
   private winded = 0;
   private sinceDrain = 10;
@@ -219,6 +222,7 @@ export class Survival implements System {
     s.stamina = s.maxStamina;
     s.oxygen = s.maxOxygen;
     this.exhausted = false;
+    this.depleted = false;
     this.winded = 0;
     this.dot.clear();
     state.player.alive = true;
@@ -286,13 +290,16 @@ export class Survival implements System {
         s.stamina = Math.min(s.maxStamina, s.stamina + rate * dt);
       }
     }
-    if (s.stamina <= 0.5 && !this.exhausted) {
+    // Every time stamina empties: winded. Sprinting stays locked until it is back to SPRINT_RECOVER.
+    if (s.stamina <= 0.5 && !this.depleted) {
+      this.depleted = true;
       this.exhausted = true;
       this.winded = WINDED_SECONDS;
       events.emit('player:winded', { seconds: WINDED_SECONDS });
-    } else if (this.exhausted && s.stamina >= s.maxStamina * SPRINT_RECOVER) {
-      this.exhausted = false;
+    } else if (this.depleted && s.stamina >= WINDED_REARM) {
+      this.depleted = false;
     }
+    if (this.exhausted && s.stamina >= s.maxStamina * SPRINT_RECOVER) this.exhausted = false;
     if (pc) {
       pc.canSprint = !this.exhausted;
       pc.speedMultiplier = this.exhausted && p.inWater ? 0.6 : 1;
@@ -357,6 +364,7 @@ export class Survival implements System {
     this.respawnPoint = null;
     this.respawnTimer = 0;
     this.exhausted = false;
+    this.depleted = false;
     this.dot.clear();
     this.sinceDrain = 10;
     this.deepWarned = 0;

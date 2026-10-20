@@ -284,6 +284,24 @@ const tired = await S(() => {
 check('swinging with no stamina plays the tired animation instead of a strike', tired.tired === 1 && tired.swungDelta === 0, JSON.stringify(tired));
 await shot('tired');
 await S(() => { window.__game.ctx.state.survival.stamina = 100; });
+await wait(300);
+// Emptying stamina again (once some came back) winds the player again.
+const windedBefore = await S(() => window.__st.winded.length);
+await S(() => { window.__game.ctx.state.survival.stamina = 0; });
+await wait(300);
+const windedAgain = await S(() => window.__st.winded.length);
+check('emptying stamina again starts another winded pause', windedAgain === windedBefore + 1, `${windedBefore} -> ${windedAgain}`);
+// A tired swing still shows while the previous swing is recovering (hit-pause can stretch it past the cooldown).
+const layered = await S(() => {
+  const ctx = window.__game.ctx;
+  const vm = ctx.get('viewmodel');
+  vm.swing = { style: 'chop', t: 0.5 };
+  vm.tired = null;
+  ctx.events.emit('player:tired', { item: ctx.state.player.equipped });
+  return !!vm.tired;
+});
+check('tired animation plays even while a swing is recovering', layered);
+await S(() => { window.__game.ctx.state.survival.stamina = 100; });
 
 // ── 6. The Old Stones: read the ruins tablet ────────────────────────────────
 await S(() => window.__t.standAndAim(window.__game.ctx.get('quests').pointsOfInterest().tablet_ruins, 2, Math.PI * 0.5, 0.9));
