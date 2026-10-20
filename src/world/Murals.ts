@@ -8,7 +8,7 @@ import { mulberry32 } from '../utils/noise';
  * Cave-art murals inside the Jungle Temple, painted on canvas at load (no assets).
  * Read in order they tell the temple's story in pictures: the hunters and the hounds,
  * the red-sailed fleet, the offering, the wave, and the Door. One more figure is
- * painted fresh, in chalk, only after the first Sun Shard is taken.
+ * painted fresh, in chalk, only after the temple's own Sun Shard is taken.
  */
 
 type C = CanvasRenderingContext2D;
@@ -361,6 +361,7 @@ export class Murals implements System {
   private wrenMat: THREE.MeshStandardMaterial | null = null;
   private wrenT = -1; // <0: hidden; 0..1: drying in
   private origin = new THREE.Vector3();
+  /** The player has stood in the chamber / looked at the new figure (saved, so the beats play once). */
   private entered = false;
   private wrenSeen = false;
   private poll = 0;
@@ -407,9 +408,21 @@ export class Murals implements System {
       this.group.add(mesh);
     }
     ctx.scene.add(this.group);
+    // Taken in front of it: the figure dries in. (Reaching the shard means having entered the chamber.)
+    ctx.events.on('shard:collected', ({ id }) => { if (id === 'temple') this.showWren(this.entered ? 0 : 1); });
+    // A loaded run whose temple shard is already gone shows the figure dry. Quests restores shards
+    // silently, so ask it once here (this also covers saves from before the murals existed).
     ctx.events.on('game:loaded', ({ fresh }) => {
-      if (fresh) { this.entered = false; this.wrenSeen = false; this.hideWren(); }
+      const q = fresh ? undefined : ctx.get<Quests>('quests');
+      if (q?.shards.some((s) => s.id === 'temple' && s.collected)) this.showWren(1);
     });
+  }
+
+  private showWren(t: number): void {
+    if (!this.wren || !this.wrenMat) return;
+    this.wren.visible = true;
+    this.wrenT = t;
+    this.wrenMat.opacity = t;
   }
 
   private hideWren(): void {
@@ -418,13 +431,9 @@ export class Murals implements System {
     if (this.wrenMat) this.wrenMat.opacity = 0;
   }
 
-  private get shardTaken(): boolean {
-    const q = this.ctx.get<Quests>('quests');
-    return !!q?.shards.some((s) => s.id === 'temple' && s.collected);
-  }
-
   update(dt: number): void {
-    if (!this.wren || !this.ctx.state.started) return;
+    const { state } = this.ctx;
+    if (!this.wren || !state.started || state.paused) return;
     // The new figure dries in over a few seconds once the temple's shard is gone.
     if (this.wrenT >= 0 && this.wrenT < 1) {
       this.wrenT = Math.min(1, this.wrenT + dt / 6);
@@ -433,12 +442,6 @@ export class Murals implements System {
     this.poll -= dt;
     if (this.poll > 0) return;
     this.poll = 0.25;
-    if (this.wrenT < 0 && this.shardTaken) {
-      this.wren.visible = true;
-      // A save loaded after the fact shows it already dry; taking the shard in front of it does not.
-      this.wrenT = this.entered ? 0 : 1;
-      this.wrenMat!.opacity = this.wrenT;
-    }
     const f = this.ctx.state.player.feet;
     const near = Math.hypot(f.x - this.origin.x, f.z - this.origin.z) < 6 && Math.abs(f.y - this.origin.y) < 3;
     if (near && !this.entered) {
@@ -463,6 +466,23 @@ export class Murals implements System {
         });
       }
     }
+  }
+
+  save(): { entered: boolean; wrenSeen: boolean } {
+    return { entered: this.entered, wrenSeen: this.wrenSeen };
+  }
+
+  load(data: unknown): void {
+    const d = (data ?? {}) as { entered?: unknown; wrenSeen?: unknown };
+    this.entered = d.entered === true;
+    this.wrenSeen = d.wrenSeen === true;
+  }
+
+  /** Back to a fresh run (Save calls this before every new game or load). */
+  reset(): void {
+    this.entered = false;
+    this.wrenSeen = false;
+    this.hideWren();
   }
 
   dispose(): void {

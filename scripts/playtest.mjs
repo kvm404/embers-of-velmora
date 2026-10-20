@@ -675,6 +675,30 @@ const spare = await S(() => {
 check('wear lands on the axe that swung', spare.swungStrikes === 1 && spare.selectedStrikes === 40, JSON.stringify(spare));
 check('a fresh spare axe swaps in for a worn one', spare.hand === 100 && spare.pack === 20, JSON.stringify(spare));
 
+// ── 9d. Temple murals: the new figure comes with the temple shard; its beats survive a reload ──
+const murals = await S(() => {
+  const ctx = window.__game.ctx;
+  const m = ctx.get('murals');
+  m.reset();
+  ctx.events.emit('shard:collected', { id: 'cave', total: 1, position: { x: 0, y: 0, z: 0 } });
+  const early = m.wren.visible;
+  m.entered = true;
+  ctx.events.emit('shard:collected', { id: 'temple', total: 2, position: { x: 0, y: 0, z: 0 } });
+  const shown = m.wren.visible && m.wrenT === 0;
+  ctx.state.paused = true;
+  m.update(1);
+  const frozen = m.wrenT === 0;
+  ctx.state.paused = false;
+  m.wrenSeen = true;
+  const data = JSON.parse(JSON.stringify(m.save()));
+  m.reset();
+  m.load(data);
+  return { early, shown, frozen, restored: m.entered && m.wrenSeen };
+});
+check('the chalk figure appears only with the temple shard', !murals.early && murals.shown, JSON.stringify(murals));
+check('murals stay still while paused', murals.frozen, JSON.stringify(murals));
+check('mural discoveries survive save/load', murals.restored, JSON.stringify(murals));
+
 // ── 10. Light the Beacon → rescue ship → stay (ship leaves) / board (win) ──
 await page.evaluate(() => {
   const g = window.__game;

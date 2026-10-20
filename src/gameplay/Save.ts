@@ -21,7 +21,7 @@ interface WorldSave {
 interface Resettable { reset(): void }
 
 /** Systems holding run-scoped state; each has a `reset()` back to a fresh run. */
-const RUN_SYSTEMS = ['props', 'vegetation', 'weather', 'creatures', 'building', 'inventory', 'survival', 'quests'];
+const RUN_SYSTEMS = ['props', 'vegetation', 'weather', 'creatures', 'building', 'inventory', 'survival', 'quests', 'murals'];
 
 /**
  * Persists the run to localStorage through `Game.saveAll()` / `loadAll()`.
