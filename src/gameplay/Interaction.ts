@@ -13,6 +13,7 @@ const DEFAULT_REACH = 3;
 const FIST_REACH = 2.2;
 const FIST_DAMAGE = 4;
 const FIST_COOLDOWN = 0.5;
+const TIRED_COOLDOWN = 1.8; // matches the length of the tired animation in ViewModel
 /** Seconds from swing start to impact (matches the view-model anticipation). */
 const WINDUP = 0.17;
 const DRINK_AMOUNT = 22;
@@ -206,6 +207,12 @@ export class Interaction implements System {
   /** Start a swing. The hit resolves after the wind-up. */
   swing(equipped: ItemId | null = this.ctx.state.player.equipped): void {
     const tool = equipped ? ITEMS[equipped].tool : undefined;
+    // Nothing left in the arms: the swing never lands, the arm just sags and shakes (ViewModel).
+    if (this.ctx.state.survival.stamina <= 0.5) {
+      this.cooldown = TIRED_COOLDOWN;
+      this.ctx.events.emit('player:tired', { item: equipped });
+      return;
+    }
     this.cooldown = tool?.cooldown ?? FIST_COOLDOWN;
     this.ctx.events.emit('player:swing', { item: equipped });
     this.pendingHit = { t: tool ? WINDUP : WINDUP * 0.6, item: equipped };
