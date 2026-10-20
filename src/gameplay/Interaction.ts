@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { GameContext } from '../core/Game';
+import type { GameContext, ItemStack } from '../core/Game';
 import type { System } from '../core/System';
 import type { Target, HitMaterial } from '../core/Targets';
 import type { PlayerController } from '../player/PlayerController';
@@ -44,7 +44,7 @@ export class Interaction implements System {
   water: WaterKind = null;
   private cooldown = 0;
   private drinkCooldown = 0;
-  private pendingHit: { t: number; item: ItemId | null } | null = null;
+  private pendingHit: { t: number; item: ItemId | null; stack: ItemStack | null } | null = null;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -125,9 +125,9 @@ export class Interaction implements System {
     if (this.pendingHit) {
       this.pendingHit.t -= dt;
       if (this.pendingHit.t <= 0) {
-        const item = this.pendingHit.item;
+        const { item, stack } = this.pendingHit;
         this.pendingHit = null;
-        this.resolveHit(item);
+        this.resolveHit(item, stack);
       }
     }
 
@@ -215,10 +215,12 @@ export class Interaction implements System {
     }
     this.cooldown = tool?.cooldown ?? FIST_COOLDOWN;
     this.ctx.events.emit('player:swing', { item: equipped });
-    this.pendingHit = { t: tool ? WINDUP : WINDUP * 0.6, item: equipped };
+    const inv = this.ctx.state.inventory;
+    const stack = inv.slots[inv.selected] ?? null;
+    this.pendingHit = { t: tool ? WINDUP : WINDUP * 0.6, item: equipped, stack: stack?.item === equipped ? stack : null };
   }
 
-  private resolveHit(item: ItemId | null): void {
+  private resolveHit(item: ItemId | null, stack: ItemStack | null): void {
     const { targets, events, state } = this.ctx;
     if (!state.player.alive) return;
     const tool = item ? ITEMS[item].tool : undefined;
@@ -232,11 +234,11 @@ export class Interaction implements System {
       // 'player:hit' first: audio and particles skip the target's own 'harvest:hit' for the same blow.
       events.emit('player:hit', { kind: t.kind, material: t.material, damage, position: point });
       t.hit(damage, tool ? item : null, point);
-      if (tool && item && t.material !== 'none') events.emit('tool:strike', { item, hardness: HARDNESS[t.material] });
+      if (tool && item && t.material !== 'none') events.emit('tool:strike', { item, hardness: HARDNESS[t.material], stack });
     } else if (!t) {
       // Glancing off terrain or a plain collider.
       this.particles?.emit('dust', point, 4, { scale: 0.5 });
-      if (tool && item) events.emit('tool:strike', { item, hardness: this.groundHardness(point) });
+      if (tool && item) events.emit('tool:strike', { item, hardness: this.groundHardness(point), stack });
     }
   }
 

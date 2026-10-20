@@ -47,7 +47,7 @@ export class Inventory implements System {
     ev.on('ui:moveSlot', ({ from, to }) => this.move(from, to));
     ev.on('ui:useSlot', ({ index }) => this.use(index));
     ev.on('ui:dropSlot', ({ index }) => this.drop(index));
-    ev.on('tool:strike', ({ item, hardness }) => this.wear(item, hardness));
+    ev.on('tool:strike', ({ item, hardness, stack }) => this.wear(item, hardness, stack));
     this.syncEquipped(true);
   }
 
@@ -167,7 +167,8 @@ export class Inventory implements System {
     const a = slots[from];
     const b = slots[to];
     if (!a) return;
-    if (b && b.item === a.item) {
+    // Tools don't stack (and each carries its own wear): swap them instead of merging.
+    if (b && b.item === a.item && ITEMS[a.item].stack > 1) {
       const max = ITEMS[a.item].stack;
       const k = Math.min(a.count, max - b.count);
       b.count += k;
@@ -281,12 +282,16 @@ export class Inventory implements System {
   }
 
   // ── tool wear ─────────────────────────────────────────────────────────────
-  /** One blow with `item`: free during the grace strikes, then durability drops by surface hardness. */
-  private wear(item: ItemId, hardness: number): void {
+  /**
+   * One blow with `item`: free during the grace strikes, then durability drops by surface hardness.
+   * `stack` is the stack that swung; if it has left the inventory since, nothing wears.
+   */
+  private wear(item: ItemId, hardness: number, stack?: ItemStack | null): void {
     const max = ITEMS[item]?.durability;
     if (!max) return;
     const sel = this.slots[this.selected];
-    const index = sel?.item === item ? this.selected : this.indexOf(item);
+    const index = stack ? this.slots.indexOf(stack) : sel?.item === item ? this.selected : this.indexOf(item);
+    if (index < 0) return;
     const s = this.slots[index];
     if (!s) return;
     s.strikes = (s.strikes ?? 0) + 1;

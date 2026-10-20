@@ -201,6 +201,8 @@ export class ViewModel implements System {
     this.ctx = ctx;
     ctx.events.on('game:win', () => { this.won = true; });
     ctx.events.on('game:loaded', () => { this.won = false; });
+    // The board-or-stay choice flies the camera like the win screen: put the arms away too.
+    ctx.events.on('rescue:offer', () => { this.won = true; });
     ctx.events.on('game:explore', () => { this.won = false; });
     this.scene.name = 'viewmodel';
     this.scene.add(this.camera, this.hemi, this.sun, this.sun.target, this.torchLightVm, this.fireLightVm);

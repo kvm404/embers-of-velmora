@@ -1,6 +1,7 @@
 import type { ItemId } from '../gameplay/Items';
 import type { SurfaceType } from '../world/types';
 import type { HitMaterial } from './Targets';
+import type { ItemStack } from './Game';
 
 /**
  * Every cross-system event lives here. Systems communicate through this bus
@@ -95,8 +96,11 @@ export interface GameEvents {
   'raft:board': { position: THREEVec };
   'raft:disembark': { position: THREEVec };
   'item:dropped': { item: ItemId; count: number; position: THREEVec };
-  /** A tool swing landed on something. `hardness` scales wear (see HARDNESS in gameplay/Items). Inventory applies it. */
-  'tool:strike': { item: ItemId; hardness: number };
+  /**
+   * A tool swing landed on something. `hardness` scales wear (see HARDNESS in gameplay/Items). Inventory applies it
+   * to `stack`, the inventory stack the swing started with, so swapping tools mid-swing doesn't wear the wrong one.
+   */
+  'tool:strike': { item: ItemId; hardness: number; stack?: ItemStack | null };
   /** A tool's durability ran out and it was removed from the inventory. */
   'tool:broken': { item: ItemId };
   'shard:collected': { id: string; total: number; position: THREEVec };

@@ -658,6 +658,22 @@ const wear = await S(() => {
 check('axe takes no wear for 16 strikes', wear.afterGrace === undefined, JSON.stringify(wear));
 check('rock wears the axe faster than soft ground', wear.hard > wear.soft * 5, JSON.stringify(wear));
 check('worn-out axe breaks', wear.broke && wear.n > 10, JSON.stringify(wear));
+const spare = await S(() => {
+  const ctx = window.__game.ctx;
+  const inv = ctx.get('inventory');
+  const slots = ctx.state.inventory.slots;
+  inv.reset();
+  slots[0] = { item: 'stone_axe', count: 1, strikes: 40, durability: 20 };
+  slots[10] = { item: 'stone_axe', count: 1 };
+  inv.select(1); inv.select(0);
+  // Wear goes to the stack that swung, even if another axe is selected by the time it lands.
+  ctx.events.emit('tool:strike', { item: 'stone_axe', hardness: 1, stack: slots[10] });
+  const swungStrikes = slots[10].strikes, selectedStrikes = slots[0].strikes;
+  inv.use(10); // right-click the spare in the backpack: equip it in the selected slot
+  return { swungStrikes, selectedStrikes, hand: slots[0].durability ?? 100, pack: slots[10]?.durability };
+});
+check('wear lands on the axe that swung', spare.swungStrikes === 1 && spare.selectedStrikes === 40, JSON.stringify(spare));
+check('a fresh spare axe swaps in for a worn one', spare.hand === 100 && spare.pack === 20, JSON.stringify(spare));
 
 // ── 10. Light the Beacon → rescue ship → stay (ship leaves) / board (win) ──
 await page.evaluate(() => {
@@ -704,6 +720,8 @@ await page.waitForFunction(() => window.__log.some((e) => e.type === 'rescue:off
 check('rescue ship then board-or-stay choice', await S(() => window.__log.some((e) => e.type === 'rescue:ship') && !!document.querySelector('.tb-choice.show')));
 await wait(2500); // let the buttons rise in
 await shot('rescue-choice');
+const choiceView = await S(() => ({ arms: window.__game.ctx.get('viewmodel').rig.visible, hud: document.querySelector('#ui .tb-hud')?.classList.contains('show') ?? null }));
+check('the rescue choice hides the arms and HUD', !choiceView.arms && choiceView.hud !== true, JSON.stringify(choiceView));
 await page.click('.tb-choice [data-act="stay"]');
 await wait(500);
 const stayed = await S(() => ({ q: window.__game.ctx.state.quest.id, win: window.__log.some((e) => e.type === 'game:win'), open: !!document.querySelector('.tb-choice.show') }));
@@ -730,6 +748,15 @@ await page.click('.tb-choice [data-act="board"]');
 await page.waitForFunction(() => window.__log.some((e) => e.type === 'game:win'), null, { timeout: 10000 }).catch(() => {});
 const end = await S(() => ({ win: window.__log.some((e) => e.type === 'game:win'), q: window.__game.ctx.state.quest.id, screen: !!document.querySelector('.tb-win.show:not(.tb-choice)') }));
 check('boarding ends the game on the win screen', end.win && end.q === 'rescued' && end.screen, JSON.stringify(end));
+// Continuing a boarded run goes back to the ending, not onto the island.
+await S(() => window.__game.ctx.get('save').saveNow());
+await page.click('.tb-win:not(.tb-choice) [data-act="title"]');
+await wait(800);
+await page.evaluate(() => { window.__log = []; });
+await page.click('[data-act="continue"]');
+await page.waitForFunction(() => window.__log.some((e) => e.type === 'game:win'), null, { timeout: 10000 }).catch(() => {});
+const resumed = await S(() => ({ win: window.__log.some((e) => e.type === 'game:win'), screen: !!document.querySelector('.tb-win.show:not(.tb-choice)') }));
+check('continuing a boarded run shows the ending again', resumed.win && resumed.screen, JSON.stringify(resumed));
 
 await browser.close();
 server?.kill();

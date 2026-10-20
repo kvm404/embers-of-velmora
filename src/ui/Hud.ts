@@ -240,7 +240,7 @@ export class Hud implements System {
       this.hidden = !this.hidden;
       this.ctx.events.emit('ui:hud', { visible: !this.hidden });
     }
-    const visible = state.started && !this.hidden && !m.isOpen('title') && !m.isOpen('death') && !m.isOpen('win');
+    const visible = state.started && !this.hidden && !m.isOpen('title') && !m.isOpen('death') && !m.isOpen('win') && !m.isOpen('rescue');
     toggle(this.root, 'show', visible);
     this.updateFps(dt);
     // E (the key that read it) closes the lore card. Interaction skips E while this is set.

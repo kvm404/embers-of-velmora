@@ -149,6 +149,8 @@ export class Quests implements System {
   /** The board-or-stay choice is on screen (not saved: a reload asks again). */
   private offered = false;
   private declined = false;
+  /** A finished (boarded) run was continued: show the ending again on the next tick. */
+  private replayWin = false;
   private questLight!: THREE.PointLight;
   private readonly tmp = new THREE.Vector3();
 
@@ -183,6 +185,7 @@ export class Quests implements System {
       if (kind === 'stalker' && this.ctx.state.started && this.ctx.state.time.day <= 3) this.log('night');
     });
     ev.on('game:start', () => {
+      if (this.won) this.replayWin = true;
       if (this.stage === 0 && !this.crateOpened) {
         window.clearTimeout(this.compassTimer);
         this.compassTimer = window.setTimeout(() => { if (this.ctx.state.started) this.log('compass'); }, 9000);
@@ -726,6 +729,11 @@ export class Quests implements System {
     this.time += dt;
     const t = this.time;
     setShardTime(t);
+    // Boarding ends the run: continuing that save goes straight back to the ending.
+    if (this.replayWin) {
+      this.replayWin = false;
+      events.emit('game:win', {});
+    }
     // Shards float and turn; the nearest one borrows the quest light.
     const pp = state.player.position;
     let near: Shard | null = null;
@@ -871,6 +879,7 @@ export class Quests implements System {
     this.won = false;
     this.offered = false;
     this.declined = false;
+    this.replayWin = false;
     for (const s of this.shards) {
       if (!s.collected) continue;
       s.collected = false;
