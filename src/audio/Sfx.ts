@@ -76,6 +76,7 @@ export class Sfx implements System {
         if (!st.player.inWater) S.footstep(v, surface, true, 0.45);
       }, { priority: 2 });
     });
+    listen(ev, 'player:tired', () => this.fire('sfx', (v) => S.exhale(v), { priority: 2 }));
     listen(ev, 'player:land', ({ surface, velocity }) => {
       this.fire('sfx', (v) => S.land(v, surface ?? 'dirt', velocity ?? 5), { priority: 2 });
     });

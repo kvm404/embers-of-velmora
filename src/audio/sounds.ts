@@ -297,6 +297,13 @@ export function surfaceGasp(v: Vox): void {
   splashOut(v);
 }
 
+/** Out of stamina: a heavy, ragged breath out as the arm sags. */
+export function exhale(v: Vox): void {
+  const t = v.t;
+  formantVoice(v, { at: t + 0.05, pitch: [[0, 150], [0.4, 110]], formants: VOWEL.uh, attack: 0.06, hold: 0.12, release: 0.45, peak: 0.13, breath: 1, roughHz: 22, rough: 0.4 });
+  formantVoice(v, { at: t + 0.85, pitch: [[0, 170]], formants: VOWEL.ah, attack: 0.12, hold: 0.05, release: 0.3, peak: 0.08, breath: 1 });
+}
+
 // ── tools & harvesting ───────────────────────────────────────────────────────
 
 export function swing(v: Vox, item: string | null): void {
