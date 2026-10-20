@@ -79,8 +79,11 @@ export class Weather implements System {
   private forced: number | null = null;
   private raining = false;
   private cloudTarget = 0.3;
-  private windAngle = 0.3;
-  private windTarget = 0.3;
+  /** Trade wind: the direction the island's air keeps coming from. Veers stay close to it. */
+  private static readonly PREVAILING = 0.3;
+  private static readonly VEER = 0.3; // max swing either side, radians (~17 degrees)
+  private windAngle = Weather.PREVAILING;
+  private windTarget = Weather.PREVAILING;
   private windSpeed = 3;
   private flash = 0;
   private flashTimer = 0;
@@ -158,7 +161,7 @@ export class Weather implements System {
         this.shower.timer = 60 + this.rand() * 110;
       }
       this.cloudTarget = this.shower.target > 0 ? 0.75 + this.shower.target * 0.25 : 0.15 + this.rand() * 0.4;
-      this.windTarget = this.windAngle + (this.rand() - 0.5) * 1.2;
+      this.windTarget = Weather.PREVAILING + (this.rand() - 0.5) * 2 * Weather.VEER;
     }
     const target = this.forced ?? this.shower.target;
     const cloudTarget = this.forced !== null ? (this.forced > 0 ? 0.75 + this.forced * 0.25 : this.cloudTarget) : this.cloudTarget;
@@ -176,7 +179,7 @@ export class Weather implements System {
     }
 
     // ── Wind: slow veer, gusts with rain ──
-    this.windAngle = lerp(this.windAngle, this.windTarget, 1 - Math.exp(-gameDt / 60));
+    this.windAngle = lerp(this.windAngle, this.windTarget, 1 - Math.exp(-gameDt / 120));
     const gust = 1 + Math.sin(this.time * 0.37) * 0.15 + Math.sin(this.time * 1.13) * 0.08;
     this.windSpeed = lerp(this.windSpeed, (2.5 + w.rain * 6) * gust, 1 - Math.exp(-dt * 0.5));
     w.wind.set(Math.cos(this.windAngle), Math.sin(this.windAngle)).multiplyScalar(this.windSpeed);

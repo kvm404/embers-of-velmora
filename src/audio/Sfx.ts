@@ -107,6 +107,8 @@ export class Sfx implements System {
       if (performance.now() - this.lastHit < 120) return;
       this.fire('sfx', (v) => S.harvestHit(v, material, kind), this.at(position, 2, 4, 0.2));
     });
+    // A tool snapping: a hard crack of stone on wood.
+    listen(ev, 'tool:broken', () => this.fire('sfx', (v) => S.harvestHit(v, 'stone', 'tool'), { priority: 3, gain: 1.4 }));
     listen(ev, 'harvest:done', ({ kind = '', position }) => {
       const mat = this.lastMaterial.get(kind) ?? guessMaterial(kind);
       const tree = /tree|palm|trunk|jungle/.test(kind.toLowerCase());

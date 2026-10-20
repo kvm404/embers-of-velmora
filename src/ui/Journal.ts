@@ -8,7 +8,7 @@ import { createPanel } from './panel';
 interface LoreEntry { id: string; title: string; text: string; day: number }
 interface DoneQuest { id: string; title: string; day: number }
 
-type Tab = 'quests' | 'lore' | 'notes';
+type Tab = 'quests' | 'log' | 'lore' | 'notes';
 
 const NOTES: Array<{ title: string; text: string }> = [
   { title: 'Water before food', text: 'Thirst drains faster in the midday heat. Coconuts give both food and water; the waterfall lagoon is fresh.' },
@@ -28,7 +28,9 @@ export class Journal implements System {
   private tab: Tab = 'quests';
   private lore: LoreEntry[] = [];
   private done: DoneQuest[] = [];
+  private log: LoreEntry[] = [];
   private unread = 0;
+  private unreadLog = 0;
 
   init(ctx: GameContext): void {
     this.ctx = ctx;
@@ -37,6 +39,7 @@ export class Journal implements System {
       <aside class="tb-jnav">
         <h2>Journal</h2>
         <button type="button" data-tab="quests">${glyph('diamond')}<span>Quests</span></button>
+        <button type="button" data-tab="log">${glyph('scroll')}<span>Log</span><em></em></button>
         <button type="button" data-tab="lore">${glyph('scroll')}<span>Lore</span><em></em></button>
         <button type="button" data-tab="notes">${glyph('compass')}<span>Field notes</span></button>
       </aside>
@@ -55,6 +58,12 @@ export class Journal implements System {
       this.unread++;
       if (getModals(ctx).isOpen('journal')) this.render();
     });
+    ev.on('log:entry', ({ id, title, text }) => {
+      if (this.log.some((l) => l.id === id)) return;
+      this.log.push({ id, title, text, day: ctx.state.time.day });
+      this.unreadLog++;
+      if (getModals(ctx).isOpen('journal')) this.render();
+    });
     ev.on('quest:completed', ({ id, title }) => {
       if (this.done.some((q) => q.id === id)) return;
       this.done.push({ id, title, day: ctx.state.time.day });
@@ -65,7 +74,9 @@ export class Journal implements System {
       if (!fresh) return;
       this.lore = [];
       this.done = [];
+      this.log = [];
       this.unread = 0;
+      this.unreadLog = 0;
       if (getModals(ctx).isOpen('journal')) this.render();
     });
 
@@ -79,14 +90,19 @@ export class Journal implements System {
   private setTab(t: Tab): void {
     this.tab = t;
     if (t === 'lore') this.unread = 0;
+    if (t === 'log') this.unreadLog = 0;
     this.render();
   }
 
   private render(): void {
     this.nav.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => toggle(b, 'on', b.dataset.tab === this.tab));
     const badge = this.nav.querySelector<HTMLElement>('[data-tab="lore"] em')!;
+    if (this.tab === 'lore') this.unread = 0;
+    if (this.tab === 'log') this.unreadLog = 0;
     badge.textContent = this.unread ? String(this.unread) : '';
+    this.nav.querySelector<HTMLElement>('[data-tab="log"] em')!.textContent = this.unreadLog ? String(this.unreadLog) : '';
     if (this.tab === 'quests') this.page.innerHTML = this.questsHtml();
+    else if (this.tab === 'log') this.page.innerHTML = this.logHtml();
     else if (this.tab === 'lore') this.page.innerHTML = this.loreHtml();
     else this.page.innerHTML = this.notesHtml();
     this.page.scrollTop = 0;
@@ -119,19 +135,30 @@ export class Journal implements System {
       this.lore.map((l) => `<section class="tb-jlore"><header><h3>${esc(l.title)}</h3><time>Day ${l.day}</time></header><p>${esc(l.text)}</p></section>`).join('');
   }
 
+  private logHtml(): string {
+    if (!this.log.length) {
+      return `<div class="tb-jempty">${glyph('scroll')}<h3>Nothing written yet</h3>
+        <p>Your own thoughts, and whatever you find of your mother\u2019s, are kept here as the days go by.</p></div>`;
+    }
+    return `<div class="tb-jhead"><div class="tb-eyebrow">Wren Calloway\u2019s log</div></div>` +
+      this.log.map((l) => `<section class="tb-jlore"><header><h3>${esc(l.title)}</h3><time>Day ${l.day}</time></header><p>${esc(l.text)}</p></section>`).join('');
+  }
+
   private notesHtml(): string {
     return `<div class="tb-jhead"><div class="tb-eyebrow">Survival notes</div></div>
       <div class="tb-jnotes">${NOTES.map((n) => `<section><h3>${esc(n.title)}</h3><p>${esc(n.text)}</p></section>`).join('')}</div>`;
   }
 
   save(): unknown {
-    return { lore: this.lore, done: this.done };
+    return { lore: this.lore, done: this.done, log: this.log };
   }
 
   load(data: unknown): void {
-    const d = data as { lore?: LoreEntry[]; done?: DoneQuest[] } | null;
+    const d = data as { lore?: LoreEntry[]; done?: DoneQuest[]; log?: LoreEntry[] } | null;
     this.lore = Array.isArray(d?.lore) ? d!.lore : [];
     this.done = Array.isArray(d?.done) ? d!.done : [];
+    this.log = Array.isArray(d?.log) ? d!.log : [];
     this.unread = 0;
+    this.unreadLog = 0;
   }
 }

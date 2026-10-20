@@ -1,7 +1,7 @@
 import type { GameContext, ItemStack } from '../core/Game';
 import type { System } from '../core/System';
-import { ITEMS, RECIPES, type ItemId, type Recipe } from '../gameplay/Items';
-import { el, esc, toggle } from './dom';
+import { ITEMS, RECIPES, wearLeft, type ItemId, type Recipe } from '../gameplay/Items';
+import { el, esc, renderWear, toggle } from './dom';
 import { glyph, itemIconImg } from './icons';
 import { getModals } from './Modals';
 import { createPanel } from './panel';
@@ -74,7 +74,7 @@ export class InventoryUi implements System {
     for (let i = 0; i < n; i++) {
       const s = el('div', `tb-islot${i < 6 ? ' hot' : ''}`);
       s.dataset.index = String(i);
-      s.innerHTML = `${i < 6 ? `<span class="key">${i + 1}</span>` : ''}<span class="icon"></span><span class="count"></span>`;
+      s.innerHTML = `${i < 6 ? `<span class="key">${i + 1}</span>` : ''}<span class="icon"></span><span class="count"></span><span class="tb-wear"><i></i></span>`;
       this.grid.appendChild(s);
       this.slots.push(s);
     }
@@ -98,7 +98,7 @@ export class InventoryUi implements System {
     this.recipes.addEventListener('pointerover', (e) => {
       const res = (e.target as HTMLElement).closest<HTMLElement>('.res');
       const row = res?.closest<HTMLElement>('.tb-recipe');
-      if (row) this.showTip(row.dataset.result as ItemId, 1, res!);
+      if (row) this.showTip({ item: row.dataset.result as ItemId, count: 1 }, res!);
     });
     this.recipes.addEventListener('pointerout', (e) => {
       if ((e.target as HTMLElement).closest('.res')) this.hideTip();
@@ -158,7 +158,7 @@ export class InventoryUi implements System {
     this.refreshRecipes(true);
     if (this.hoverIndex >= 0) {
       const s = inv.slots[this.hoverIndex];
-      if (s) this.showTip(s.item, s.count, this.slots[this.hoverIndex]);
+      if (s) this.showTip(s, this.slots[this.hoverIndex]);
       else this.hideTip();
     }
   }
@@ -171,6 +171,7 @@ export class InventoryUi implements System {
       icon.innerHTML = s ? itemIconImg(s.item) : '';
     }
     slot.querySelector('.count')!.textContent = s && s.count > 1 ? String(s.count) : '';
+    renderWear(slot, s ? wearLeft(s) : null);
     toggle(slot, 'filled', !!s);
   }
 
@@ -241,7 +242,8 @@ export class InventoryUi implements System {
 
   // ───────────────────────────────────────────── tooltip
 
-  private showTip(item: ItemId, count: number, anchor: HTMLElement): void {
+  private showTip(stack: ItemStack, anchor: HTMLElement): void {
+    const { item, count } = stack;
     const def = ITEMS[item];
     if (!def) return;
     const chips: string[] = [];
@@ -251,6 +253,10 @@ export class InventoryUi implements System {
       chips.push(chip(f.hunger, 'Hunger', 'hunger'), chip(f.thirst, 'Thirst', 'thirst'), chip(f.health, 'Health', 'health'));
     }
     if (def.tool && def.tool.damage > 0) chips.push(`<span class="chip">Damage ${def.tool.damage}</span>`, `<span class="chip">Reach ${def.tool.reach} m</span>`);
+    if (def.durability) {
+      const left = wearLeft(stack) ?? 1;
+      chips.push(`<span class="chip ${left <= 0.25 ? 'neg' : ''}">Condition ${Math.ceil(left * 100)}%</span>`);
+    }
     const use = def.category === 'food' ? 'Right-click to eat' : def.category === 'tool' ? 'Right-click to equip' : def.category === 'placeable' ? 'Right-click to place' : '';
     this.tip.innerHTML = `
       <div class="tb-tip-head">${itemIconImg(item)}<div><div class="cat">${CATEGORY[def.category] ?? def.category}</div><div class="nm">${esc(def.name)}${count > 1 ? ` <em>×${count}</em>` : ''}</div></div></div>
@@ -285,7 +291,7 @@ export class InventoryUi implements System {
       if (i < 0 || this.drag?.ghost) return;
       this.hoverIndex = i;
       const s = state.inventory.slots[i];
-      if (s) this.showTip(s.item, s.count, this.slots[i]);
+      if (s) this.showTip(s, this.slots[i]);
       else this.hideTip();
     });
     this.grid.addEventListener('pointerleave', () => {

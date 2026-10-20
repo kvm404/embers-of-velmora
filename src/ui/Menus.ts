@@ -112,6 +112,7 @@ export class Menus implements System {
   private reloadNote!: HTMLElement;
   private death!: HTMLElement;
   private win!: HTMLElement;
+  private choice!: HTMLElement;
   private intro!: HTMLElement;
   private confirm!: HTMLElement;
 
@@ -130,6 +131,7 @@ export class Menus implements System {
     this.buildSheet();
     this.buildDeath();
     this.buildWin();
+    this.buildChoice();
     this.intro = el('div', 'tb-intro');
     ctx.uiRoot.appendChild(this.intro);
 
@@ -149,6 +151,11 @@ export class Menus implements System {
       id: 'win', kind: 'screen', pauses: true, escClosable: false,
       show: () => this.showWin(), hide: () => this.win.classList.remove('show'),
     });
+    this.modals.register({
+      id: 'rescue', kind: 'screen', pauses: true, escClosable: false,
+      show: () => { this.choice.classList.add('show'); this.focusFirst(this.choice); },
+      hide: () => this.choice.classList.remove('show'),
+    });
     this.modals.onPauseRequest = () => this.modals.open('pause');
 
     const ev = ctx.events;
@@ -164,6 +171,7 @@ export class Menus implements System {
     ev.on('player:respawn', () => {
       if (this.modals.isOpen('death')) this.modals.close('death');
     });
+    ev.on('rescue:offer', () => this.modals.open('rescue'));
     ev.on('game:win', () => this.modals.open('win'));
     ev.on('ui:modal', ({ open }) => { if (open) this.stopIntro(); });
     ev.on('item:pickup', ({ count }) => { this.stats.gathered += count; });
@@ -326,12 +334,13 @@ export class Menus implements System {
            <div class="tb-intro-day">Day ${day}</div>
            <p class="l1">The storm is gone.</p>
            <p class="l2">So is the ship.</p>
+           <p class="l3">Mother\u2019s compass is still pointing at the mountain.</p>
          </div>`
       : `<div class="tb-intro-card short"><div class="tb-intro-day">Day ${day}</div></div>`;
     this.intro.className = `tb-intro ${full ? 'full' : 'short'}`;
     void this.intro.offsetWidth;
     this.intro.classList.add('play');
-    const total = full ? 7600 : 2600;
+    const total = full ? 10400 : 2600;
     window.clearTimeout(this.introTimer);
     this.introTimer = window.setTimeout(() => this.stopIntro(), total);
   }
@@ -659,21 +668,44 @@ export class Menus implements System {
         </div>
         <div class="tb-win-actions">
           <button type="button" class="tb-btn" data-act="again">Play again</button>
-          <button type="button" class="tb-btn ghost" data-act="explore">Keep exploring</button>
           <button type="button" class="tb-btn ghost" data-act="title">Return to title</button>
         </div>
       </div>`;
     w.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'again') this.playAgain();
-      else if (act === 'explore') {
-        this.modals.close('win'); // free roam; the run keeps saving
-        this.ctx.events.emit('game:explore', {});
-      }
       else if (act === 'title') this.modals.open('title');
     });
     this.menuKeys(w, true);
     this.ctx.uiRoot.appendChild(w);
+  }
+
+  /** Board-or-stay choice once the rescue ship has come in. Quests acts on the answer. */
+  private buildChoice(): void {
+    const c = (this.choice = el('div', 'tb-screen tb-win tb-choice'));
+    c.innerHTML = `
+      <div class="tb-bars"><i></i><i></i></div>
+      <div class="tb-win-card">
+        ${sunOrnament('tb-ornament tb-win-sun')}
+        <div class="tb-eyebrow">The Beacon answered</div>
+        <h2>A Ship Waits Offshore</h2>
+        <p class="tb-win-lede">A longboat is rowing in for you. Board, and Velmora falls behind you for good.
+          Stay, and the ship sails on. It will never come back.</p>
+        <div class="tb-win-actions">
+          <button type="button" class="tb-btn" data-act="board">Board the ship</button>
+          <button type="button" class="tb-btn ghost" data-act="stay">Stay on Velmora</button>
+        </div>
+      </div>`;
+    c.addEventListener('click', (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (act !== 'board' && act !== 'stay') return;
+      const board = act === 'board';
+      // Boarding goes straight to the win screen; staying hands the island back.
+      this.modals.close('rescue', !board);
+      this.ctx.events.emit('rescue:choose', { board });
+    });
+    this.menuKeys(c, true);
+    this.ctx.uiRoot.appendChild(c);
   }
 
   private showWin(): void {
@@ -774,7 +806,7 @@ export class Menus implements System {
   /** Runs after CameraRig: cinematic orbit around Velmora on the title and win screens. */
   lateUpdate(): void {
     const onTitle = this.modals.isOpen('title');
-    const onWin = this.modals.isOpen('win');
+    const onWin = this.modals.isOpen('win') || this.modals.isOpen('rescue');
     if (!onTitle && !onWin) return;
     const { camera, world } = this.ctx;
     const t = this.flyT * (onWin ? 0.02 : 0.03);

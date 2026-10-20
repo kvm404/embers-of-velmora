@@ -12,7 +12,7 @@ import {
   crateModel, tabletModel, shardGeo, shardMaterial, setShardTime, plinthModel, brazierModel, shipModel, glowTexture,
 } from './Models';
 
-type StageId = 'washed_ashore' | 'make_camp' | 'old_stones' | 'sun_shards' | 'light_beacon' | 'rescued';
+type StageId = 'washed_ashore' | 'make_camp' | 'old_stones' | 'sun_shards' | 'light_beacon' | 'rescued' | 'another_route';
 const STAGES: Array<{ id: StageId; title: string }> = [
   { id: 'washed_ashore', title: 'Washed Ashore' },
   { id: 'make_camp', title: 'Make Camp' },
@@ -20,16 +20,22 @@ const STAGES: Array<{ id: StageId; title: string }> = [
   { id: 'sun_shards', title: 'Three Sun Shards' },
   { id: 'light_beacon', title: 'Light the Beacon' },
   { id: 'rescued', title: 'Rescue' },
+  // Only reached by staying behind when the ship comes. Open-ended: the hook for the next chapter.
+  { id: 'another_route', title: 'Another Route' },
 ];
 
 type ShardId = 'temple' | 'cave' | 'lighthouse';
 const SHARD_NAMES: Record<ShardId, string> = { temple: 'Jungle Temple', cave: 'Waterfall Cave', lighthouse: 'Lighthouse Rock' };
 
-type TabletId = 'shipwreck' | 'ruins' | 'temple';
+type TabletId = 'shipwreck' | 'shipwreck2' | 'ruins' | 'temple';
 export const LORE: Record<TabletId, { title: string; text: string }> = {
   shipwreck: {
     title: 'The Reef Stone',
     text: 'Carved where the reef bares its teeth, in the old Velmoran hand: "Sailor, the island keeps what the sea gives it. Wake the fire on the mountain, and it may yet let you go."',
+  },
+  shipwreck2: {
+    title: 'The Reef Stone, Second Face',
+    text: 'Round the back of the stone, in a hurried hand: "Three hundred sunrises we fed the light, and it fed us. Whoever you are, you walked out of the sea alone. That means the island has already chosen you. It is not a kindness."',
   },
   ruins: {
     title: 'The Old Stones',
@@ -37,8 +43,54 @@ export const LORE: Record<TabletId, { title: string; text: string }> = {
   },
   temple: {
     title: 'Temple of Roots',
-    text: 'The jungle drank our city in a single lifetime. The priests stayed until the last lamp went out, singing so the shard would not be alone in the dark. If you hear humming in the stone, it is only the sun, waiting.',
+    text: 'Here the sun fell. In the first days a burning stone came down out of the sky and would not cool, and around it we raised this temple. By day the stone drank the light; by night it gave it back. The priests learned to carry its fire up the mountain, and so the Beacon was born. The jungle drank our city in a single lifetime. The priests stayed until the last lamp went out, singing so the shard would not be alone in the dark. If you hear humming in the stone, it is only the sun, waiting.',
   },
+};
+
+/** Wren's private log: Act 1. Each is written once, when its trigger fires. */
+const LOG: Record<string, { title: string; text: string }> = {
+  compass: {
+    title: 'The compass',
+    text: 'It does not point north. It never did, not since Mother gave it to me. It points at the mountain, and the brass is warm, as if someone were holding the other end. It is why I asked the Marrow Lark to chart the Silent Reach, where ships have been vanishing for two hundred years.',
+  },
+  logbook: {
+    title: 'Mother\u2019s page',
+    text: 'Found in the crate, folded small, in Mother\u2019s hand. "Marit Calloway, navigator, Sable Heron. If anyone finds this: the light is real. It shows on the dark of the moon, west of the Reach, and ships that follow it do not wreck. They are answered. I mean to be answered." The date is nineteen years ago. I was six.',
+  },
+  night: {
+    title: 'First night',
+    text: 'They do not rush the fire. They come to the edge of the light, and watch, and withdraw, and come again, in a pattern like a patrol. They are not hunting me. They are guarding something, and I am standing in it.',
+  },
+};
+
+/** What each Sun Shard remembers, shown when it is taken. Together they tell why the temple and Beacon exist. */
+const SHARD_LORE: Record<ShardId, { title: string; text: string }> = {
+  temple: {
+    title: 'Memory of the Sun-Stone',
+    text: 'The shard is warm, and holding it you see what it saw: priests in gold-thread robes carrying the whole stone up the mountain road at dusk, and far out on the dark water, a hundred ship-lights answering. The Beacon was never for strangers. It was how Velmora called its own sailors home.',
+  },
+  cave: {
+    title: 'Memory of the Fleet',
+    text: 'Behind the falling water the shard shows you ships: the Velmoran fleet, sails dyed sunrise-red, leaving the harbour on the last calm morning to follow the Sunward Way west, past the edge of every chart. The Beacon was their road home. None of them came back.',
+  },
+  lighthouse: {
+    title: 'Memory of the Wave',
+    text: 'On the sea-rock the shard remembers the night the wave came. With the fleet gone and the city drowning, the Keepers broke the stone in three so the sea could never swallow the light, and swore the Beacon would burn again only for someone who had earned the island.',
+  },
+};
+
+/** Cut into the Beacon's basin: read the first time the player reaches it. */
+const BEACON_LORE = {
+  id: 'beacon',
+  title: 'The Keepers\' Watch',
+  text: 'Cut into the rim of the basin: "This fire is a road. Lit, it calls every ship on the dark sea. But a road runs both ways, and the ship that answers may not be ours. If it is a stranger, go or stay as your heart says. There are other roads off Velmora: under the mountain, and over the water where our fleet went."',
+};
+
+/** Shown when the player stays behind and the ship sails off for good. */
+const FAREWELL_LORE = {
+  id: 'stayed',
+  title: 'The Ship Turns Away',
+  text: 'You watch its lanterns shrink to nothing. No captain answers the same light twice; that ship will never come this way again. If you are ever to leave Velmora, it will not be by the Beacon. The Keepers spoke of other roads, under the mountain and over the water. Find another route.',
 };
 
 interface Shard {
@@ -56,6 +108,8 @@ interface Tablet { id: TabletId; pos: THREE.Vector3; group: THREE.Group; collide
 interface QuestSave {
   stage: number; crateOpened: boolean; axe: boolean; campfire: boolean;
   tablets: TabletId[]; shards: ShardId[]; beaconLit: boolean; won: boolean; seen: string[];
+  /** Stayed on the island when the ship came: it is gone for good. */
+  declined?: boolean;
 }
 
 /**
@@ -63,6 +117,10 @@ interface QuestSave {
  * story object: the supply crate, lore tablets, the three Sun Shards, the
  * beacon socket with its ignition and the rescue ship. Also shows first-time
  * tutorial toasts.
+ *
+ * The ending is a choice: once the ship has come in, `rescue:offer` asks the UI,
+ * and `rescue:choose` either boards (game:win, the run is over) or stays behind,
+ * which sends the ship away for good and opens the 'another_route' stage.
  */
 export class Quests implements System {
   readonly name = 'quests';
@@ -87,6 +145,12 @@ export class Quests implements System {
   };
   private ship: THREE.Group | null = null;
   private won = false;
+  private compassTimer = 0;
+  /** The board-or-stay choice is on screen (not saved: a reload asks again). */
+  private offered = false;
+  private declined = false;
+  /** A finished (boarded) run was continued: show the ending again on the next tick. */
+  private replayWin = false;
   private questLight!: THREE.PointLight;
   private readonly tmp = new THREE.Vector3();
 
@@ -107,7 +171,7 @@ export class Quests implements System {
       if (item === 'rain_catcher') this.tip('catcherCraft', 'Place the rain catcher in the open. When it rains, drink from it or fill your flask with E.');
     });
     ev.on('weather:changed', ({ raining }) => {
-      if (raining && this.ctx.state.started) this.tip('rain', 'Rain! A rain catcher (Tab → crafting) collects fresh water while it pours.');
+      if (raining && this.ctx.state.started) this.tip('rain', 'It is raining. A rain catcher (Tab → crafting) collects fresh water while it pours.');
     });
     ev.on('inventory:changed', () => {
       const inv = this.inv;
@@ -117,8 +181,14 @@ export class Quests implements System {
       if (item === 'campfire') { this.builtFire = true; this.refresh(); this.tip('fire', 'A campfire heals you, cooks food (E) and becomes your respawn point.', 'good'); }
       if (item === 'shelter') this.tip('shelter', 'Sleep in the shelter at night (E) to skip to dawn. It also sets your respawn point.');
     });
+    ev.on('creature:alert', ({ kind }) => {
+      if (kind === 'stalker' && this.ctx.state.started && this.ctx.state.time.day <= 3) this.log('night');
+    });
     ev.on('game:start', () => {
+      if (this.won) this.replayWin = true;
       if (this.stage === 0 && !this.crateOpened) {
+        window.clearTimeout(this.compassTimer);
+        this.compassTimer = window.setTimeout(() => { if (this.ctx.state.started) this.log('compass'); }, 9000);
         this.tip('intro', 'You wash up on Velmora. Search the shipwreck down the beach for supplies.', 'info', 1.5);
         this.tip('move', 'WASD to move, Shift to sprint, Space to jump. Follow the compass marker.', 'info', 7);
       }
@@ -133,6 +203,7 @@ export class Quests implements System {
       if (def.category === 'placeable') this.tip('place', 'Look where you want it: green means it fits. Click to place.');
       else if (def.tool && item !== 'water_flask') this.tip('swing', 'Click to swing. Hold it to keep chopping.');
     });
+    ev.on('rescue:choose', ({ board }) => (board ? this.boardShip() : this.stayBehind()));
     ev.on('raft:board', () => this.tip('raft', 'WASD to paddle. Press E near land to step ashore.'));
     ev.on('player:oxygen', ({ low }) => { if (low) this.tip('oxygen', 'You\'re running out of air. Surface!', 'warn', 0, true); });
     ev.on('time:phase', ({ phase }) => {
@@ -155,6 +226,13 @@ export class Quests implements System {
     if (this.seen.has(id) && !repeat) return;
     this.seen.add(id);
     this.tipQueue.push({ t: delay, id, text, kind });
+  }
+
+  /** A line in Wren's log, written once. */
+  private log(id: keyof typeof LOG): void {
+    if (this.seen.has(`log:${id}`)) return;
+    this.seen.add(`log:${id}`);
+    this.ctx.events.emit('log:entry', { id, ...LOG[id] });
   }
 
   // ── placement helpers ─────────────────────────────────────────────────────
@@ -222,7 +300,8 @@ export class Quests implements System {
     events.emit('inventory:add', { item: 'flint', count: 1 });
     events.emit('inventory:add', { item: 'water_flask', count: 1 });
     events.emit('inventory:add', { item: 'berries', count: 2 });
-    events.emit('toast', { text: 'Supplies from the ship: fiber, flint, an empty flask and a handful of berries.', kind: 'good' });
+    events.emit('toast', { text: 'Supplies from the Marrow Lark: fiber, flint, an empty flask, a handful of berries, and a folded page in your mother\'s hand (J).', kind: 'good' });
+    this.log('logbook');
     this.tip('craft', 'Press Tab to open crafting. A Stone Axe needs 2 Wood, 2 Stone and 2 Fiber.', 'info', 3.5);
     this.refresh();
   }
@@ -234,16 +313,17 @@ export class Quests implements System {
       ['ruins', 'tabletRuins', 'ruins', [0, 9]],
       ['temple', 'tabletTemple', 'temple', [-9, 15]],
       ['shipwreck', 'tabletShipwreck', 'shipwreck', [0, 0]],
+      ['shipwreck2', 'tabletShipwreck2', 'shipwreck', [0, 0]],
     ];
     let seed = 3;
     for (const [id, key, fallback, off] of spots) {
       let pos: THREE.Vector3;
       const exact = this.lm(key);
       if (exact) pos = new THREE.Vector3(exact.x, this.ground(exact.x, exact.z), exact.z);
-      else if (id === 'shipwreck') {
+      else if (id === 'shipwreck' || id === 'shipwreck2') {
         // Up the beach from the wreck, beside the crate.
         const c = this.crate.group.position;
-        const side = new THREE.Vector3(-(c.z), 0, c.x).normalize().multiplyScalar(4.5);
+        const side = new THREE.Vector3(-(c.z), 0, c.x).normalize().multiplyScalar(id === 'shipwreck' ? 4.5 : -6);
         pos = new THREE.Vector3(c.x + side.x, 0, c.z + side.z);
         pos.y = this.ground(pos.x, pos.z);
       } else {
@@ -379,6 +459,8 @@ export class Quests implements System {
     events.emit('inventory:add', { item: 'sun_shard', count: 1 });
     const n = this.shardCount;
     events.emit('shard:collected', { id: s.id, total: n, position: s.base });
+    const lore = SHARD_LORE[s.id];
+    events.emit('lore:found', { id: `shard_${s.id}`, title: lore.title, text: lore.text });
     this.refresh();
   }
 
@@ -467,6 +549,10 @@ export class Quests implements System {
   tryLightBeacon(): void {
     const { events } = this.ctx;
     if (this.beacon.lit) return;
+    if (!this.seen.has('beaconLore')) {
+      this.seen.add('beaconLore');
+      events.emit('lore:found', BEACON_LORE);
+    }
     const inv = this.inv;
     const have = inv ? inv.count('sun_shard') : 0;
     if (have < 3) {
@@ -527,6 +613,31 @@ export class Quests implements System {
     this.refresh();
   }
 
+  /** Go home: the run ends on the win screen. */
+  boardShip(): void {
+    if (this.won || this.declined || !this.beacon.lit) return;
+    this.offered = false;
+    this.won = true;
+    this.ctx.events.emit('game:win', {});
+  }
+
+  /** Stay on Velmora: the ship turns for the horizon and never comes back. */
+  stayBehind(): void {
+    if (this.won || this.declined || !this.beacon.lit) return;
+    const { events } = this.ctx;
+    this.offered = false;
+    this.declined = true;
+    if (this.ship) {
+      const dir = this.ship.userData.dir as THREE.Vector3;
+      dir.negate();
+      this.ship.rotation.y += Math.PI;
+    }
+    events.emit('game:explore', {});
+    events.emit('toast', { text: 'The ship will never come back. Find another route off Velmora.', kind: 'warn' });
+    events.emit('lore:found', FAREWELL_LORE);
+    this.refresh();
+  }
+
   /** Story object positions (dev teleports, playtests, map markers). */
   pointsOfInterest(): Record<string, { x: number; y: number; z: number }> {
     const out: Record<string, { x: number; y: number; z: number }> = { crate: this.crate.group.position };
@@ -544,7 +655,8 @@ export class Quests implements System {
       case 'old_stones': return this.tabletsRead.has('ruins');
       case 'sun_shards': return this.shardCount >= 3;
       case 'light_beacon': return this.beacon.lit;
-      case 'rescued': return false;
+      case 'rescued': return this.declined;
+      case 'another_route': return false;
     }
   }
 
@@ -561,7 +673,8 @@ export class Quests implements System {
         return `Recover the Sun Shards (${this.shardCount}/3). Still hidden: ${left.join(', ')}.`;
       }
       case 'light_beacon': return 'Climb the volcano and place the three Sun Shards in the Beacon.';
-      case 'rescued': return this.ship ? 'A ship is coming. You\'re going home.' : 'The Beacon burns. Watch the sea.';
+      case 'rescued': return this.ship ? 'A ship has answered the Beacon. Go home, or stay?' : 'The Beacon burns. Watch the sea.';
+      case 'another_route': return 'The ship is gone and will never return. Find another route off Velmora.';
     }
   }
 
@@ -603,7 +716,7 @@ export class Quests implements System {
         if (d < best) { best = d; w = s.base; }
       }
     } else if (id === 'light_beacon') w = this.beacon.pos;
-    else if (id === 'rescued' && this.ship) w = this.ship.position;
+    else if (id === 'rescued' && this.ship && !this.declined) w = this.ship.position;
     const q = state.quest;
     if (!w) q.waypoint = null;
     else if (!q.waypoint) q.waypoint = { x: w.x, y: w.y, z: w.z };
@@ -616,6 +729,11 @@ export class Quests implements System {
     this.time += dt;
     const t = this.time;
     setShardTime(t);
+    // Boarding ends the run: continuing that save goes straight back to the ending.
+    if (this.replayWin) {
+      this.replayWin = false;
+      events.emit('game:win', {});
+    }
     // Shards float and turn; the nearest one borrows the quest light.
     const pp = state.player.position;
     let near: Shard | null = null;
@@ -655,10 +773,10 @@ export class Quests implements System {
       b.orbit.rotation.y += dt * 0.7;
       b.orbit.position.y = b.pos.y + 3 + Math.min(1, b.litT / 3) * 3 + Math.sin(t * 1.2) * 0.3;
       if (!state.paused) {
-        if (b.litT >= 6 && !this.ship) this.spawnShip(false);
-        if (b.litT >= 14 && !this.won) {
-          this.won = true;
-          events.emit('game:win', {});
+        if (b.litT >= 6 && !this.ship && !this.declined) this.spawnShip(false);
+        if (b.litT >= 14 && !this.won && !this.declined && !this.offered) {
+          this.offered = true;
+          events.emit('rescue:offer', {});
         }
       }
     }
@@ -667,7 +785,11 @@ export class Quests implements System {
       const s = this.ship;
       const spawn = this.lm('spawn')!;
       const dist = Math.hypot(s.position.x - spawn.x, s.position.z - spawn.z);
-      if (dist > 60) s.position.addScaledVector(s.userData.dir as THREE.Vector3, dt * 5);
+      if (this.declined) {
+        // Sailing away for good; gone once it is over the horizon.
+        s.position.addScaledVector(s.userData.dir as THREE.Vector3, dt * 7);
+        if (dist > 480) { s.removeFromParent(); this.ship = null; }
+      } else if (dist > 60) s.position.addScaledVector(s.userData.dir as THREE.Vector3, dt * 5);
       s.position.y = this.ctx.world.waterHeightAt(s.position.x, s.position.z) - 0.6 + Math.sin(t * 0.6) * 0.3;
       s.rotation.z = Math.sin(t * 0.5) * 0.03;
       s.rotation.x = Math.sin(t * 0.37) * 0.015;
@@ -703,7 +825,7 @@ export class Quests implements System {
     return {
       stage: this.stage, crateOpened: this.crateOpened, axe: this.hasAxe, campfire: this.builtFire,
       tablets: [...this.tabletsRead], shards: this.shards.filter((s) => s.collected).map((s) => s.id),
-      beaconLit: this.beacon.lit, won: this.won, seen: [...this.seen],
+      beaconLit: this.beacon.lit, won: this.won, seen: [...this.seen], declined: this.declined,
     };
   }
 
@@ -727,7 +849,7 @@ export class Quests implements System {
     if (d.won) {
       this.won = true;
       this.spawnShip(true);
-    }
+    } else if (d.declined && d.beaconLit) this.declined = true;
     this.refresh(true);
   }
 
@@ -751,9 +873,13 @@ export class Quests implements System {
     this.builtFire = false;
     this.tabletsRead.clear();
     this.seen.clear();
+    window.clearTimeout(this.compassTimer);
     this.tipQueue.length = 0;
     this.playTime = 0;
     this.won = false;
+    this.offered = false;
+    this.declined = false;
+    this.replayWin = false;
     for (const s of this.shards) {
       if (!s.collected) continue;
       s.collected = false;

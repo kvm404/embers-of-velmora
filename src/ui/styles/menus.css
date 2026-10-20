@@ -263,13 +263,13 @@
   text-align: center;
 }
 #ui > .tb-intro.play { display: flex; }
-.tb-intro.full.play { animation: tb-intro-bg 7.6s ease forwards; }
+.tb-intro.full.play { animation: tb-intro-bg 10.4s ease forwards; }
 .tb-intro.short.play { animation: tb-intro-bg-short 2.6s ease forwards; }
-@keyframes tb-intro-bg { 0%, 72% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes tb-intro-bg { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes tb-intro-bg-short { 0%, 30% { opacity: 1; } 100% { opacity: 0; } }
 .tb-intro-card { display: flex; flex-direction: column; align-items: center; gap: calc(var(--s) * 18); }
-.tb-intro.full .tb-intro-card { animation: tb-intro-card-out 7.6s ease forwards; }
-@keyframes tb-intro-card-out { 0%, 64% { opacity: 1; filter: none; } 74%, 100% { opacity: 0; filter: blur(6px); } }
+.tb-intro.full .tb-intro-card { animation: tb-intro-card-out 10.4s ease forwards; }
+@keyframes tb-intro-card-out { 0%, 76% { opacity: 1; filter: none; } 86%, 100% { opacity: 0; filter: blur(6px); } }
 .tb-intro-day {
   font: 700 calc(var(--s) * 15) / 1 var(--font-display);
   letter-spacing: 0.6em;
@@ -286,6 +286,7 @@
 }
 .tb-intro .l1 { animation: tb-fade-up 1.8s 1.3s var(--ease-out) both; }
 .tb-intro .l2 { animation: tb-fade-up 1.8s 3s var(--ease-out) both; color: #f0c98a; }
+.tb-intro .l3 { animation: tb-fade-up 2s 5.2s var(--ease-out) both; font-size: calc(var(--s) * 20); font-style: italic; color: var(--parchment); opacity: 0.85; }
 .tb-intro.short .tb-intro-day { font-size: calc(var(--s) * 22); }
 @keyframes tb-fade-up { from { opacity: 0; transform: translateY(calc(var(--s) * 10)); filter: blur(5px); } }
 

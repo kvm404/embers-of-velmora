@@ -62,7 +62,8 @@ vec3 tbWindOffset(vec3 wp, vec3 root, vec2 flex) {
   vec3 off = vec3(d.x, 0.0, d.y) * sway * flex.x;
   off.y -= abs(sway) * flex.x * 0.12;
   float fl = sin(uTime * (5.0 + fract(ph * 7.0) * 3.0) + dot(wp, vec3(1.7, 1.1, 1.3))) * flex.y * (0.02 + 0.05 * s);
-  off += vec3(fl * 0.6, fl, fl * 0.4);
+  // Flutter mostly rides the wind direction; only a little lift, so trees do not shake every which way.
+  off += vec3(d.x, 0.0, d.y) * fl * 0.8 + vec3(0.0, fl * 0.4, 0.0);
   return off;
 }
 `;

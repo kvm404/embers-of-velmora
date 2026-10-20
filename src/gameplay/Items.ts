@@ -18,6 +18,8 @@ export interface ItemDef {
   icon: string;
   food?: { hunger: number; thirst: number; health: number };
   tool?: { damage: number; chop: number; mine: number; reach: number; cooldown: number };
+  /** Wear budget for tools that blunt with use (see `TOOL_WEAR`). Absent = never wears out. */
+  durability?: number;
 }
 
 export const ITEMS: Record<ItemId, ItemDef> = {
@@ -36,8 +38,8 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   cooked_meat: { id: 'cooked_meat', name: 'Roast Boar', description: 'A feast.', category: 'food', stack: 10, icon: 'meat_cooked', food: { hunger: 50, thirst: -5, health: 20 } },
   water_flask: { id: 'water_flask', name: 'Empty Flask', description: 'Fill it at fresh water.', category: 'tool', stack: 1, icon: 'flask' },
   water_flask_full: { id: 'water_flask_full', name: 'Water Flask', description: 'Fresh water. Drink with LMB.', category: 'food', stack: 1, icon: 'flask_full', food: { hunger: 0, thirst: 45, health: 0 } },
-  stone_axe: { id: 'stone_axe', name: 'Stone Axe', description: 'Chops trees and splits rocks.', category: 'tool', stack: 1, icon: 'axe', tool: { damage: 18, chop: 3, mine: 1, reach: 2.6, cooldown: 0.65 } },
-  spear: { id: 'spear', name: 'Spear', description: 'For fish, crabs and boars.', category: 'tool', stack: 1, icon: 'spear', tool: { damage: 34, chop: 0.5, mine: 0.5, reach: 3.2, cooldown: 0.8 } },
+  stone_axe: { id: 'stone_axe', name: 'Stone Axe', description: 'Chops trees and splits rocks.', category: 'tool', stack: 1, icon: 'axe', tool: { damage: 18, chop: 3, mine: 1, reach: 2.6, cooldown: 0.65 }, durability: 100 },
+  spear: { id: 'spear', name: 'Spear', description: 'For fish, crabs and boars.', category: 'tool', stack: 1, icon: 'spear', tool: { damage: 34, chop: 0.5, mine: 0.5, reach: 3.2, cooldown: 0.8 }, durability: 80 },
   torch: { id: 'torch', name: 'Torch', description: 'Light in the dark. Keeps stalkers away.', category: 'tool', stack: 1, icon: 'torch', tool: { damage: 8, chop: 0, mine: 0, reach: 2.2, cooldown: 0.6 } },
   campfire: { id: 'campfire', name: 'Campfire', description: 'Cook food, rest, and set your respawn point.', category: 'placeable', stack: 3, icon: 'campfire' },
   shelter: { id: 'shelter', name: 'Lean-to Shelter', description: 'Sleep through the night.', category: 'placeable', stack: 1, icon: 'shelter' },
@@ -45,6 +47,31 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   raft: { id: 'raft', name: 'Raft', description: 'Carries you across open water.', category: 'placeable', stack: 1, icon: 'raft' },
   sun_shard: { id: 'sun_shard', name: 'Sun Shard', description: 'Warm to the touch. It hums.', category: 'quest', stack: 3, icon: 'sun_shard' },
 };
+
+/**
+ * Tool wear. A fresh tool shrugs off its first `graceStrikes` blows; after that
+ * every strike costs `perStrike × hardness` durability, so splitting rock blunts
+ * an axe several times faster than cutting grass.
+ */
+export const TOOL_WEAR = {
+  graceStrikes: 16,
+  perStrike: 1.25,
+  /** Warn once when a tool drops below this fraction of its durability. */
+  warnAt: 0.25,
+} as const;
+
+/** Wear multiplier per thing struck: soft stuff barely dulls an edge, rock chips it. */
+export const HARDNESS = {
+  plant: 0.35, flesh: 0.5, sand: 0.3, wetsand: 0.3, water: 0.2,
+  grass: 0.5, dirt: 0.6, wood: 1, stone: 2.8, rock: 2.8, metal: 3,
+} as const;
+
+/** Durability left as 0..1 for a tool that wears, or null (no wear yet / never wears). */
+export function wearLeft(s: { item: ItemId; durability?: number }): number | null {
+  const max = ITEMS[s.item]?.durability;
+  if (!max || s.durability === undefined) return null;
+  return Math.max(0, Math.min(1, s.durability / max));
+}
 
 export interface Recipe {
   result: ItemId;

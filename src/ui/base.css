@@ -178,3 +178,20 @@ html, body {
 
 @keyframes boot-rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes boot-breathe { 0%, 100% { opacity: 0.7; } 50% { opacity: 1; } }
+
+/* Tool durability bar along the bottom of a hotbar / inventory slot (ui/dom renderWear). */
+#ui .tb-wear {
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: calc(var(--s) * 4);
+  height: calc(var(--s) * 3);
+  border-radius: calc(var(--s) * 2);
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  display: none;
+  pointer-events: none;
+}
+#ui .tb-wear.show { display: block; }
+#ui .tb-wear i { display: block; height: 100%; background: var(--verdigris); transition: width 0.25s ease; }
+#ui .tb-wear.low i { background: var(--coral); }
