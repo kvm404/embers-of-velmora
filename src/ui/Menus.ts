@@ -9,7 +9,7 @@ import { readSave } from '../core/legacyStorage';
 import { brandIcon, glyph, sunOrnament } from './icons';
 import { getModals, type Modals } from './Modals';
 import { commitSettings, loadSettings } from './settings';
-import { AUTHOR, AUTHOR_URL, AUTHOR_X } from '../credits';
+import { AUTHOR, AUTHOR_URL, AUTHOR_X, SUPPORT_URL } from '../credits';
 
 /** Optional API implemented by gameplay's save system. Every call is guarded. */
 interface SaveApi extends System {
@@ -28,11 +28,17 @@ interface SaveApi extends System {
 
 const SAVE_KEY = 'velmora.save.v1';
 
+const extLink = (href: string, label: string, inner: string) =>
+  `<a class="tb-link" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="${label}">${inner}</a>`;
+
 /** Author link (X profile), shared by the title footer and the win credits. */
 function authorLinks(): string {
-  const a = (href: string, label: string, inner: string) =>
-    `<a class="tb-link" href="${href}" target="_blank" rel="noopener noreferrer" aria-label="${label}">${inner}</a>`;
-  return a(AUTHOR_URL, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`);
+  return extLink(AUTHOR_URL, `${AUTHOR} on X`, `${brandIcon('x')}@${AUTHOR_X}`);
+}
+
+/** Ko-fi tip jar link, shared by the title footer and the win credits. */
+function supportLink(): string {
+  return extLink(SUPPORT_URL, `Support ${AUTHOR} on Ko-fi`, `${brandIcon('kofi')}Support on Ko-fi`);
 }
 
 /** Day recorded in the save file, read defensively (format owned by gameplay/Save). */
@@ -210,7 +216,7 @@ export class Menus implements System {
         </nav>
       </div>
       <div class="tb-foot">
-        <span class="tb-foot-left tb-author"><span>Made by ${AUTHOR}</span>${authorLinks()}<span class="tb-ver">v0.1</span></span>
+        <span class="tb-foot-left tb-author"><span>Made by ${AUTHOR}</span>${authorLinks()}${supportLink()}<span class="tb-ver">v0.1</span></span>
         <span class="tb-hints"><kbd>↑</kbd><kbd>↓</kbd> Select <kbd>Enter</kbd> Confirm <kbd>Esc</kbd> Back</span>
       </div>
       <div class="tb-confirm" role="dialog" aria-label="Start a new game">
@@ -662,6 +668,7 @@ export class Menus implements System {
           <dl class="tb-credit-rows">
             <dt>Created by</dt><dd>${AUTHOR}</dd>
             <dt>Follow</dt><dd class="tb-credit-links">${authorLinks()}</dd>
+            <dt>Support</dt><dd class="tb-credit-links">${supportLink()}</dd>
             <dt>Built with</dt><dd>Three.js</dd>
           </dl>
           <p class="tb-thanks"><span>Thanks for playing</span></p>
