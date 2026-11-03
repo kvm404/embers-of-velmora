@@ -1,6 +1,7 @@
 /* TEAM */
 Creator: Kumar Vaibhav
 X: @krvaibhavm (https://x.com/krvaibhavm)
+Support: https://ko-fi.com/krvaibhav
 Original: https://velmora.krvaibhav.dev
 
 /* GAME */

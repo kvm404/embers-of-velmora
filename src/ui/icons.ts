@@ -49,8 +49,10 @@ export function glyph(name: keyof typeof G | string, cls = 'tb-glyph'): string {
 }
 
 /** Filled brand marks (24×24, fill = currentColor) for the author link. */
-const BRANDS: Record<'x', string> = {
+const BRANDS: Record<'x' | 'kofi', string> = {
   x: '<path d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.4l-5.8-7.58-6.64 7.58H.47l8.6-9.83L0 1.15h7.6l5.24 6.93zm-1.29 19.5h2.04L6.49 3.24H4.3z"/>',
+  // Coffee cup with a heart cut out of it (evenodd), plus a saucer.
+  kofi: '<path fill-rule="evenodd" d="M2.5 5h15v8a5.5 5.5 0 0 1-5.5 5.5H8A5.5 5.5 0 0 1 2.5 13zM10 15.4l-3.1-3a1.9 1.9 0 0 1 3.1-2.2 1.9 1.9 0 0 1 3.1 2.2z"/><path d="M17.5 7h1.3a3.7 3.7 0 0 1 0 7.4h-1.6a7 7 0 0 0 .5-2h1.1a1.7 1.7 0 0 0 0-3.4h-1.3zM1.5 20h17v1.6h-17z"/>',
 };
 
 export function brandIcon(name: keyof typeof BRANDS, cls = 'tb-brand'): string {
